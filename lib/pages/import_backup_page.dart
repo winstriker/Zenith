@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../core/app_page_route.dart';
 import '../core/fab_hero_tags.dart';
 import '../models/sync_progress.dart';
 import '../providers/backup_providers.dart';
@@ -14,6 +15,7 @@ import '../services/cloud_backup_client.dart';
 import '../widgets/page_title.dart';
 import '../widgets/section_header.dart';
 import '../widgets/sync_progress_indicator.dart';
+import 'telegram_connect_page.dart';
 
 final _dateFormat = DateFormat('d MMM yyyy, HH:mm');
 
@@ -67,6 +69,13 @@ class _ImportBackupPageState extends ConsumerState<ImportBackupPage> {
   }
 
   Future<void> _connect(BackupDestination d) async {
+    if (d == BackupDestination.telegram) {
+      await Navigator.push(
+        context,
+        AppPageRoute<bool>(builder: (_) => const TelegramConnectPage()),
+      );
+      return;
+    }
     try {
       await ref.read(cloudAuthProvider(d).notifier).login();
     } catch (e) {
@@ -105,7 +114,11 @@ class _ImportBackupPageState extends ConsumerState<ImportBackupPage> {
           children: [
             ListTile(
               leading: Icon(
-                connected ? Icons.cloud_done_outlined : Icons.cloud_outlined,
+                d == BackupDestination.telegram
+                    ? Icons.telegram
+                    : connected
+                    ? Icons.cloud_done_outlined
+                    : Icons.cloud_outlined,
               ),
               title: Text(connected ? 'Connected' : 'Not connected'),
               trailing: auth.isLoading

@@ -158,11 +158,13 @@ void main() {
   test('a device syncing through both clouds relays between them', () async {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     SharedPreferences.setMockInitialValues({
-      for (final d in BackupDestination.cloud)
+      for (final d in BackupDestination.syncable)
         BackupSettingsNotifier.syncKey(d): true,
     });
     final root = await Directory.systemTemp.createTemp('zenith_sync');
-    final folders = {for (final d in BackupDestination.cloud) d: FakeFolder()};
+    final folders = {
+      for (final d in BackupDestination.syncable) d: FakeFolder(),
+    };
     // a syncs through both; b only through the first, c the last.
     final a = Device('aaaa', root);
     final b = Device('bbbb', root);
@@ -189,9 +191,9 @@ void main() {
     await c.db
         .into(c.db.people)
         .insert(PeopleCompanion.insert(name: 'Carla', surname: 'Neri'));
-    await c.syncWith(folders[BackupDestination.cloud.last]!);
+    await c.syncWith(folders[BackupDestination.syncable.last]!);
     await container.read(syncControllerProvider.notifier).syncAll();
-    await b.syncWith(folders[BackupDestination.cloud.first]!);
+    await b.syncWith(folders[BackupDestination.syncable.first]!);
 
     final people = await b.db.select(b.db.people).get();
     expect(people.map((p) => p.name), ['Carla']);

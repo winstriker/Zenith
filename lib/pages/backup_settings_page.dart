@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/app_page_route.dart';
 import '../core/fab_hero_tags.dart';
 import '../core/theme.dart';
 import '../models/sync_progress.dart';
@@ -15,8 +16,8 @@ import '../services/backup_service.dart';
 import '../services/cloud_backup_client.dart';
 import '../services/local_backup_store.dart';
 import '../widgets/page_title.dart';
-import '../widgets/section_header.dart';
 import '../widgets/sync_progress_indicator.dart';
+import 'telegram_connect_page.dart';
 
 final _dateFormat = DateFormat('d MMM yyyy, HH:mm');
 
@@ -28,21 +29,31 @@ String _formatSize(int bytes) {
 
 String _errorText(Object e) => e is BackupException ? e.message : '$e';
 
-/// Where and how often the logbook is backed up, and restoring from backups.
-class BackupSettingsPage extends ConsumerStatefulWidget {
-  const BackupSettingsPage({super.key});
-
-  @override
-  ConsumerState<BackupSettingsPage> createState() => _BackupSettingsPageState();
+IconData _destinationIcon(BackupDestination d, {required bool connected}) {
+  if (!d.isCloud) return Icons.phone_android;
+  if (d == BackupDestination.telegram) return Icons.telegram;
+  return connected ? Icons.cloud_done_outlined : Icons.cloud_outlined;
 }
 
-class _BackupSettingsPageState extends ConsumerState<BackupSettingsPage> {
+/// Snackbars for backup notices and the restore flow. Shared by the main
+/// page (restore from file) and each destination's page (restore from that
+/// destination's backups).
+mixin _BackupPage<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   @override
   void initState() {
     super.initState();
     // Drop messages from before the page was opened.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) ref.read(backupNoticeProvider.notifier).clear();
+    });
+  }
+
+  /// Call from build.
+  void _listenNotices() {
+    ref.listen(backupNoticeProvider, (_, message) {
+      if (message == null) return;
+      _snack(message);
+      ref.read(backupNoticeProvider.notifier).clear();
     });
   }
 
@@ -53,70 +64,6 @@ class _BackupSettingsPageState extends ConsumerState<BackupSettingsPage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _showLocalInfo() {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        icon: const Icon(Icons.info_outline),
-        title: const Text('Local backups'),
-        content: const Text(
-          'Backups on this device are deleted if Zenith is uninstalled. '
-          'Open "Backups on this device" to save a copy somewhere else.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _backUp(BackupDestination destination) async {
-    try {
-      await ref.read(backupControllerProvider.notifier).backUp(destination);
-      _snack('Backup complete');
-    } catch (e) {
-      _snack(_errorText(e));
-    }
-  }
-
-  Future<void> _connect(BackupDestination d) async {
-    try {
-      await ref.read(cloudAuthProvider(d).notifier).login();
-    } catch (e) {
-      _snack(_errorText(e));
-    }
-  }
-
-  Future<void> _disconnect(BackupDestination d) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Disconnect ${d.label}?'),
-        content: Text(
-          'Automatic backups and sync with ${d.label} will stop. Backups '
-          'already in your ${d.label} are kept.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Disconnect'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    await ref.read(cloudAuthProvider(d).notifier).logout();
-  }
-
-  /// Confirms, then restores the backup that [load] returns, with a blocking
-  /// progress dialog in between.
   Future<void> _restore({
     required DateTime createdAt,
     required Future<Uint8List?> Function() load,
@@ -196,7 +143,19 @@ class _BackupSettingsPageState extends ConsumerState<BackupSettingsPage> {
     );
     return confirmed ?? false;
   }
+}
 
+/// Where and how often the logbook is backed up: one button per
+/// destination, plus restoring from a file.
+class BackupSettingsPage extends ConsumerStatefulWidget {
+  const BackupSettingsPage({super.key});
+
+  @override
+  ConsumerState<BackupSettingsPage> createState() => _BackupSettingsPageState();
+}
+
+class _BackupSettingsPageState extends ConsumerState<BackupSettingsPage>
+    with _BackupPage<BackupSettingsPage> {
   Future<void> _restoreFromFile() async {
     final Uint8List? bytes;
     try {
@@ -219,71 +178,224 @@ class _BackupSettingsPageState extends ConsumerState<BackupSettingsPage> {
     await _restore(createdAt: createdAt, load: () async => bytes);
   }
 
-  Future<void> _showCloudBackups(BackupDestination d) async {
+  @override
+  Widget build(BuildContext context) {
+    _listenNotices();
+    final backupState =
+        ref.watch(backupControllerProvider).value ?? const BackupState();
+
+    return Scaffold(
+      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButton: FloatingActionButton(
+        heroTag: closeFabHeroTag,
+        tooltip: 'Close',
+        onPressed: () => Navigator.pop(context),
+        child: const Icon(Icons.close),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        children: [
+          const PageTitle(
+            'Backup',
+            belowCloseButton: true,
+            horizontalPadding: 0,
+          ),
+          Card(
+            child: Column(
+              children: [
+                for (final d in BackupDestination.values) ...[
+                  _DestinationTile(destination: d),
+                  const Divider(height: 1, indent: 72),
+                ],
+                ListTile(
+                  leading: Icon(
+                    Icons.file_open_outlined,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  title: const Text('Restore from file'),
+                  trailing: const Icon(Icons.chevron_right),
+                  enabled: !backupState.busy,
+                  onTap: _restoreFromFile,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 72),
+        ],
+      ),
+    );
+  }
+}
+
+/// One destination, as a button that opens its settings page.
+class _DestinationTile extends ConsumerWidget {
+  const _DestinationTile({required this.destination});
+  final BackupDestination destination;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final d = destination;
+    final backupState =
+        ref.watch(backupControllerProvider).value ?? const BackupState();
+    final progress = backupState.running[d];
+    final auth = d.isCloud ? ref.watch(cloudAuthProvider(d)) : null;
+    final connected = auth?.value ?? false;
+
+    Widget subtitle;
+    if (progress != null) {
+      subtitle = Text(
+        progress.message.isNotEmpty ? progress.message : 'Backing up…',
+      );
+    } else if (d.isCloud) {
+      final account = connected
+          ? ref.watch(cloudAccountProvider(d)).value
+          : null;
+      subtitle = Text(
+        auth!.isLoading
+            ? 'Checking…'
+            : !connected
+            ? 'Not connected'
+            : account == null
+            ? 'Connected'
+            : account.email.isNotEmpty
+            ? account.email
+            : account.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    } else {
+      final last = backupState.statusOf(d).lastBackupAt;
+      subtitle = Text(
+        last == null
+            ? 'No backups yet'
+            : 'Last backup: ${_dateFormat.format(last)}',
+      );
+    }
+
+    return ListTile(
+      leading: Icon(
+        _destinationIcon(d, connected: connected),
+        color: connected
+            ? context.appColors.success
+            : Theme.of(context).colorScheme.primary,
+      ),
+      title: Text(d.label),
+      subtitle: subtitle,
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.push(
+        context,
+        AppPageRoute<void>(builder: (_) => _BackupDestinationPage(d)),
+      ),
+    );
+  }
+}
+
+/// One destination's account, backups, sync and automatic-backup settings.
+class _BackupDestinationPage extends ConsumerStatefulWidget {
+  const _BackupDestinationPage(this.destination);
+  final BackupDestination destination;
+
+  @override
+  ConsumerState<_BackupDestinationPage> createState() =>
+      _BackupDestinationPageState();
+}
+
+class _BackupDestinationPageState extends ConsumerState<_BackupDestinationPage>
+    with _BackupPage<_BackupDestinationPage> {
+  BackupDestination get _d => widget.destination;
+
+  void _showLocalInfo() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.info_outline),
+        title: const Text('Local backups'),
+        content: const Text(
+          'Backups on this device are deleted if Zenith is uninstalled. '
+          'Open "Backups on this device" to save a copy somewhere else.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _backUp() async {
+    try {
+      await ref.read(backupControllerProvider.notifier).backUp(_d);
+      _snack('Backup complete');
+    } catch (e) {
+      _snack(_errorText(e));
+    }
+  }
+
+  Future<void> _connect() async {
+    if (_d == BackupDestination.telegram) {
+      await Navigator.push(
+        context,
+        AppPageRoute<bool>(builder: (_) => const TelegramConnectPage()),
+      );
+      return;
+    }
+    try {
+      await ref.read(cloudAuthProvider(_d).notifier).login();
+    } catch (e) {
+      _snack(_errorText(e));
+    }
+  }
+
+  Future<void> _disconnect() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Disconnect ${_d.label}?'),
+        content: Text(
+          _d.syncs
+              ? 'Automatic backups and sync with ${_d.label} will stop. '
+                    'Backups already in your ${_d.label} are kept.'
+              : 'Automatic backups to ${_d.label} will stop. Backups already '
+                    "in your bot's chat are kept.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Disconnect'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await ref.read(cloudAuthProvider(_d).notifier).logout();
+  }
+
+  Future<void> _showCloudBackups() async {
     final picked = await showModalBottomSheet<RemoteBackup>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => _CloudBackupsSheet(d),
+      builder: (_) => _CloudBackupsSheet(_d),
     );
     if (picked == null) return;
     await _restore(
       createdAt: picked.createdAt,
       load: () => ref
           .read(backupControllerProvider.notifier)
-          .downloadFromCloud(d, picked),
+          .downloadFromCloud(_d, picked),
     );
   }
 
-  List<Widget> _cloudSection(
-    BackupDestination d,
-    BackupState backupState,
-    BackupSettings settings,
-  ) {
-    final auth = ref.watch(cloudAuthProvider(d));
-    final connected = auth.value ?? false;
-    return [
-      SectionHeader(title: d.label, uppercase: true),
-      Card(
-        child: Column(
-          children: [
-            _CloudAccountTile(
-              destination: d,
-              auth: auth,
-              onConnect: () => _connect(d),
-              onDisconnect: () => _disconnect(d),
-            ),
-            if (connected) ...[
-              const Divider(height: 1, indent: 72),
-              _BackupNowTile(
-                status: backupState.statusOf(d),
-                progress: backupState.running[d],
-                enabled: !backupState.restoring,
-                onTap: () => _backUp(d),
-              ),
-              const Divider(height: 1, indent: 72),
-              ListTile(
-                leading: Icon(
-                  Icons.cloud_download_outlined,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                title: Text('Restore from ${d.label}'),
-                trailing: const Icon(Icons.chevron_right),
-                enabled: !backupState.busy,
-                onTap: () => _showCloudBackups(d),
-              ),
-              ..._syncTiles(d, settings.of(d).sync),
-              ..._destinationSettings(d, settings.of(d)),
-            ],
-          ],
-        ),
-      ),
-      const SizedBox(height: 8),
-    ];
-  }
-
-  /// Whether the logbook syncs through [d], and how the last sync went.
-  List<Widget> _syncTiles(BackupDestination d, bool on) {
+  /// Whether the logbook syncs through this destination, and how the last
+  /// sync went.
+  List<Widget> _syncTiles(bool on) {
+    final d = _d;
     final theme = Theme.of(context);
     final status = ref.watch(syncControllerProvider)[d] ?? const SyncStatus();
     final last = status.lastSyncAt;
@@ -341,12 +453,13 @@ class _BackupSettingsPageState extends ConsumerState<BackupSettingsPage> {
         leading: Icon(Icons.delete_sweep, color: theme.colorScheme.error),
         title: const Text('Delete sync data'),
         enabled: !status.running,
-        onTap: () => _deleteSyncData(d),
+        onTap: _deleteSyncData,
       ),
     ];
   }
 
-  Future<void> _deleteSyncData(BackupDestination d) async {
+  Future<void> _deleteSyncData() async {
+    final d = _d;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -380,11 +493,9 @@ class _BackupSettingsPageState extends ConsumerState<BackupSettingsPage> {
     }
   }
 
-  /// Frequency, crew photos and retention of one destination.
-  List<Widget> _destinationSettings(
-    BackupDestination d,
-    DestinationSettings s,
-  ) {
+  /// Frequency, crew photos and retention of this destination.
+  List<Widget> _destinationSettings(DestinationSettings s) {
+    final d = _d;
     final theme = Theme.of(context);
     final notifier = ref.read(backupSettingsProvider.notifier);
     return [
@@ -434,12 +545,13 @@ class _BackupSettingsPageState extends ConsumerState<BackupSettingsPage> {
         title: const Text('Backups to keep'),
         subtitle: Text('Last ${s.keep}, older ones are deleted'),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () => _chooseKeep(d, s.keep),
+        onTap: () => _chooseKeep(s.keep),
       ),
     ];
   }
 
-  Future<void> _chooseKeep(BackupDestination d, int current) async {
+  Future<void> _chooseKeep(int current) async {
+    final d = _d;
     const custom = 0;
     final isCustom = !DestinationSettings.keepChoices.contains(current);
     var chosen = await showDialog<int>(
@@ -520,16 +632,14 @@ class _BackupSettingsPageState extends ConsumerState<BackupSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(backupNoticeProvider, (_, message) {
-      if (message == null) return;
-      _snack(message);
-      ref.read(backupNoticeProvider.notifier).clear();
-    });
-
+    _listenNotices();
+    final d = _d;
     final settings = ref.watch(backupSettingsProvider).value;
     final backupState =
         ref.watch(backupControllerProvider).value ?? const BackupState();
-    final localCount = ref.watch(localBackupsProvider).value?.length;
+    final localCount = d.isCloud
+        ? null
+        : ref.watch(localBackupsProvider).value?.length;
 
     if (settings == null) {
       return Scaffold(
@@ -544,6 +654,9 @@ class _BackupSettingsPageState extends ConsumerState<BackupSettingsPage> {
       );
     }
 
+    final auth = d.isCloud ? ref.watch(cloudAuthProvider(d)) : null;
+    final connected = auth?.value ?? false;
+
     return Scaffold(
       floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
       floatingActionButton: FloatingActionButton(
@@ -555,71 +668,72 @@ class _BackupSettingsPageState extends ConsumerState<BackupSettingsPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
         children: [
-          const PageTitle(
-            'Backup',
+          PageTitle(
+            d.label,
             belowCloseButton: true,
             horizontalPadding: 0,
-          ),
-          // ---------------------------------------------------------------
-          SectionHeader(
-            title: 'Local',
-            uppercase: true,
-            trailing: IconButton(
-              icon: const Icon(Icons.info_outline, size: 20),
-              tooltip: 'About local backups',
-              visualDensity: VisualDensity.compact,
-              onPressed: _showLocalInfo,
-            ),
+            trailing: d.isCloud
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.info_outline, size: 20),
+                    tooltip: 'About local backups',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _showLocalInfo,
+                  ),
           ),
           Card(
             child: Column(
               children: [
-                _BackupNowTile(
-                  status: backupState.statusOf(BackupDestination.local),
-                  progress: backupState.running[BackupDestination.local],
-                  enabled: !backupState.restoring,
-                  onTap: () => _backUp(BackupDestination.local),
-                ),
-                const Divider(height: 1, indent: 72),
-                ListTile(
-                  leading: Icon(
-                    Icons.folder_outlined,
-                    color: Theme.of(context).colorScheme.primary,
+                if (d.isCloud)
+                  _CloudAccountTile(
+                    destination: d,
+                    auth: auth!,
+                    onConnect: _connect,
+                    onDisconnect: _disconnect,
                   ),
-                  title: const Text('Backups on this device'),
-                  subtitle: Text(switch (localCount) {
-                    null => 'Loading…',
-                    0 => 'None yet',
-                    1 => '1 backup',
-                    final n => '$n backups',
-                  }),
-                  trailing: const Icon(Icons.chevron_right),
-                  enabled: !backupState.busy,
-                  onTap: _showLocalBackups,
-                ),
-                const Divider(height: 1, indent: 72),
-                ListTile(
-                  leading: Icon(
-                    Icons.file_open_outlined,
-                    color: Theme.of(context).colorScheme.primary,
+                if (!d.isCloud || connected) ...[
+                  if (d.isCloud) const Divider(height: 1, indent: 72),
+                  _BackupNowTile(
+                    status: backupState.statusOf(d),
+                    progress: backupState.running[d],
+                    enabled: !backupState.restoring,
+                    onTap: _backUp,
                   ),
-                  title: const Text('Restore from file'),
-                  trailing: const Icon(Icons.chevron_right),
-                  enabled: !backupState.busy,
-                  onTap: _restoreFromFile,
-                ),
-                ..._destinationSettings(
-                  BackupDestination.local,
-                  settings.of(BackupDestination.local),
-                ),
+                  const Divider(height: 1, indent: 72),
+                  if (d.isCloud)
+                    ListTile(
+                      leading: Icon(
+                        Icons.cloud_download_outlined,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      title: Text('Restore from ${d.label}'),
+                      trailing: const Icon(Icons.chevron_right),
+                      enabled: !backupState.busy,
+                      onTap: _showCloudBackups,
+                    )
+                  else
+                    ListTile(
+                      leading: Icon(
+                        Icons.folder_outlined,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      title: const Text('Backups on this device'),
+                      subtitle: Text(switch (localCount) {
+                        null => 'Loading…',
+                        0 => 'None yet',
+                        1 => '1 backup',
+                        final n => '$n backups',
+                      }),
+                      trailing: const Icon(Icons.chevron_right),
+                      enabled: !backupState.busy,
+                      onTap: _showLocalBackups,
+                    ),
+                  if (d.syncs) ..._syncTiles(settings.of(d).sync),
+                  ..._destinationSettings(settings.of(d)),
+                ],
               ],
             ),
           ),
-          const SizedBox(height: 8),
-
-          // ---------------------------------------------------------------
-          for (final d in BackupDestination.cloud)
-            ..._cloudSection(d, backupState, settings),
           const SizedBox(height: 72),
         ],
       ),
@@ -650,7 +764,7 @@ class _CloudAccountTile extends ConsumerWidget {
 
     return ListTile(
       leading: Icon(
-        connected ? Icons.cloud_done_outlined : Icons.cloud_outlined,
+        _destinationIcon(destination, connected: connected),
         color: connected
             ? context.appColors.success
             : Theme.of(context).colorScheme.primary,

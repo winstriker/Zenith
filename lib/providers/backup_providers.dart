@@ -19,6 +19,9 @@ import '../services/local_backup_store.dart';
 import '../services/oauth_callback_service.dart';
 import '../services/oauth_service.dart';
 import '../services/person_photo_store.dart';
+import '../services/secret_store.dart';
+import '../services/telegram_backup_client.dart';
+import '../services/telegram_session.dart';
 import 'app_settings_backup.dart';
 import 'database_provider.dart';
 import 'shared_preferences_provider.dart';
@@ -47,6 +50,7 @@ enum BackupFrequency {
 enum BackupDestination {
   dropbox('Dropbox'),
   googleDrive('Google Drive'),
+  telegram('Telegram'),
   local('This device');
 
   const BackupDestination(this.label);
@@ -54,7 +58,15 @@ enum BackupDestination {
 
   bool get isCloud => this != local;
 
-  static const cloud = [dropbox, googleDrive];
+  /// Whether the logbook can sync through it.
+  bool get syncs => syncable.contains(this);
+
+  static const cloud = [dropbox, googleDrive, telegram];
+
+  /// Connected through OAuth.
+  static const oauth = [dropbox, googleDrive];
+
+  static const syncable = [dropbox, googleDrive];
 }
 
 /// How one destination is backed up to.
@@ -252,17 +264,27 @@ final cloudOAuthProvider = Provider.family<OAuthService, BackupDestination>((
           'prompt': 'consent',
         },
       );
-    case BackupDestination.local:
-      throw ArgumentError.value(destination, 'destination', 'not a cloud');
+    case BackupDestination.telegram || BackupDestination.local:
+      throw ArgumentError.value(destination, 'destination', 'not OAuth');
   }
+});
+
+final telegramSessionProvider = Provider<TelegramSession>((ref) {
+  return TelegramSession(ref.watch(secretStoreProvider));
 });
 
 final cloudClientProvider =
     Provider.family<CloudBackupClient, BackupDestination>((ref, destination) {
-      final auth = ref.watch(cloudOAuthProvider(destination));
       return switch (destination) {
-        BackupDestination.dropbox => DropboxClient(auth),
-        BackupDestination.googleDrive => GoogleDriveClient(auth),
+        BackupDestination.dropbox => DropboxClient(
+          ref.watch(cloudOAuthProvider(destination)),
+        ),
+        BackupDestination.googleDrive => GoogleDriveClient(
+          ref.watch(cloudOAuthProvider(destination)),
+        ),
+        BackupDestination.telegram => TelegramBackupClient(
+          ref.watch(telegramSessionProvider),
+        ),
         BackupDestination.local => throw ArgumentError.value(
           destination,
           'destination',
@@ -287,10 +309,11 @@ final cloudSyncClientProvider =
           folder: GoogleDriveClient.syncFolderName,
           lists: all,
         ),
+        BackupDestination.telegram ||
         BackupDestination.local => throw ArgumentError.value(
           destination,
           'destination',
-          'not a cloud',
+          'does not sync',
         ),
       };
     });
@@ -324,10 +347,25 @@ class CloudAuthNotifier extends AsyncNotifier<bool> {
 
   OAuthService get _service => ref.read(cloudOAuthProvider(destination));
 
-  @override
-  Future<bool> build() => _service.isLoggedIn();
+  bool get _isTelegram => destination == BackupDestination.telegram;
 
+  @override
+  Future<bool> build() => _isTelegram
+      ? ref.read(telegramSessionProvider).isConnected()
+      : _service.isLoggedIn();
+
+  /// The Telegram connect page saved a connection.
+  void telegramConnected() {
+    state = const AsyncData(true);
+    ref
+        .read(backupNoticeProvider.notifier)
+        .show('${destination.label} connected');
+  }
+
+  /// Starts the OAuth login in the browser. Telegram connects through its
+  /// own page instead.
   Future<void> login() async {
+    if (_isTelegram) throw StateError('Telegram connects through its page');
     if (_service.clientId.isEmpty) {
       throw BackupException(
         '${destination.label} is not configured in this build '
@@ -353,11 +391,17 @@ class CloudAuthNotifier extends AsyncNotifier<bool> {
   }
 
   Future<void> _signedOut() async {
-    await _service.logout();
+    if (_isTelegram) {
+      await ref.read(telegramSessionProvider).disconnect();
+    } else {
+      await _service.logout();
+    }
     state = const AsyncData(false);
     // A different account may be connected next: forget what was uploaded.
     await ref.read(backupControllerProvider.notifier).resetStatus(destination);
-    await ref.read(syncControllerProvider.notifier).reset(destination);
+    if (destination.syncs) {
+      await ref.read(syncControllerProvider.notifier).reset(destination);
+    }
   }
 }
 
@@ -401,7 +445,7 @@ final localBackupsProvider = FutureProvider.autoDispose<List<LocalBackup>>((
 
 final callbackServiceProvider = Provider((ref) {
   final services = {
-    for (final d in BackupDestination.cloud)
+    for (final d in BackupDestination.oauth)
       d: ref.watch(cloudOAuthProvider(d)),
   };
   BackupDestination destinationOf(OAuthService service) =>
@@ -645,7 +689,9 @@ class BackupController extends AsyncNotifier<BackupState> {
       message: 'Removing old backups…',
     );
     switch (d) {
-      case BackupDestination.dropbox || BackupDestination.googleDrive:
+      case BackupDestination.dropbox ||
+          BackupDestination.googleDrive ||
+          BackupDestination.telegram:
         final client = ref.read(cloudClientProvider(d));
         final total = snapshot.bytes.length;
         _log.info(

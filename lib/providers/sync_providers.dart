@@ -70,7 +70,7 @@ class SyncController extends Notifier<Map<BackupDestination, SyncStatus>> {
     });
     final prefs = ref.read(sharedPreferencesProvider);
     return {
-      for (final d in BackupDestination.cloud)
+      for (final d in BackupDestination.syncable)
         d: SyncStatus(
           lastSyncAt: DateTime.tryParse(
             prefs.getString(_key(d, 'last_at')) ?? '',
@@ -88,7 +88,7 @@ class SyncController extends Notifier<Map<BackupDestination, SyncStatus>> {
     _synced = await ref.read(syncServiceProvider).localChanges();
     final settings = await ref.read(backupSettingsProvider.future);
     final on = [
-      for (final d in BackupDestination.cloud)
+      for (final d in BackupDestination.syncable)
         if (settings.of(d).sync && await ref.read(cloudAuthProvider(d).future))
           d,
     ];
