@@ -49,7 +49,8 @@ dev_dependencies:
     sdk: flutter
 
 flutter:
-  # Zenith Debug, installable alongside Zenith (--flavor prod).
+  # Zenith Debug, installable alongside Zenith (--flavor prod) and
+  # Zenith Soar, for glider pilots (--flavor soar).
   default-flavor: dev
   uses-material-design: true
   assets:

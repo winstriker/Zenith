@@ -19,6 +19,7 @@ import 'pages/settings_page.dart';
 import 'providers/aircraft_providers.dart';
 import 'providers/announcement_providers.dart';
 import 'providers/backup_providers.dart';
+import 'providers/flight_detection_provider.dart';
 import 'providers/flight_recorder_provider.dart';
 import 'providers/licence_providers.dart';
 import 'providers/map_provider.dart';
@@ -169,6 +170,8 @@ class _LogbookAppState extends ConsumerState<LogbookApp> {
     ref.listen(fullScreenProvider, (_, _) {});
     // Keeps licence & currency reminders scheduled, once there is a pilot.
     if (!needsIntro) ref.listen(currencyReminderSyncProvider, (_, _) {});
+    // Keeps the airports automatic flight detection watches up to date.
+    if (!needsIntro) ref.listen(flightDetectionSyncProvider, (_, _) {});
 
     return MaterialApp(
       title: appName,

@@ -263,7 +263,7 @@ class _RecordingPageState extends ConsumerState<RecordingPage> {
             right: 4,
             child: fading(
               MapTopBar(
-                title: 'Recording',
+                title: recording.automatic ? 'Flight detected' : 'Recording',
                 subtitle:
                     recording.error ??
                     (position == null

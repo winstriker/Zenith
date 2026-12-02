@@ -6,6 +6,7 @@ import 'airport_providers.dart';
 import 'announcement_providers.dart';
 import 'backup_providers.dart';
 import 'currency_settings_provider.dart';
+import 'flight_detection_provider.dart';
 import 'map_provider.dart';
 import 'provider_toggles.dart';
 import 'replay_speed_provider.dart';
@@ -53,6 +54,11 @@ class AppSettingsBackup {
     CurrencySettingsNotifier.leadsKey: _Kind.stringList,
     CurrencySettingsNotifier.recencyKey: _Kind.bool,
     CurrencySettingsNotifier.timeKey: _Kind.int,
+    // Flight detection. Whether it is on stays on the device: it needs
+    // the device's permissions.
+    FlightDetectionSettingsNotifier.categoryKey: _Kind.string,
+    FlightDetectionSettingsNotifier.tapToArmKey: _Kind.bool,
+    FlightDetectionSettingsNotifier.airportsKey: _Kind.stringList,
     // Online data.
     disabledTrackProvidersKey: _Kind.stringList,
     disabledHexSourcesKey: _Kind.stringList,

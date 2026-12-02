@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show DartPluginRegistrant;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'package:workmanager/workmanager.dart';
 
 import 'app.dart';
 import 'providers/backup_providers.dart';
+import 'providers/flight_detection_provider.dart';
 import 'providers/shared_preferences_provider.dart';
 import 'providers/sync_providers.dart';
 import 'providers/theme_provider.dart';
@@ -68,4 +70,21 @@ void syncInBackground() {
     }
     return true;
   });
+}
+
+/// Automatic flight detection, in the engine native code starts for it at
+/// a watched airfield (FlightDetection.kt, AppDelegate.swift): with the app
+/// open or not.
+@pragma('vm:entry-point')
+Future<void> flightDetectionMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  final container = ProviderContainer(
+    overrides: [
+      sharedPreferencesProvider.overrideWithValue(
+        await SharedPreferences.getInstance(),
+      ),
+    ],
+  );
+  await runFlightDetection(container);
 }

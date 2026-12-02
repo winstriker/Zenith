@@ -16,8 +16,14 @@ const updatesRepoUrl = String.fromEnvironment('UPDATES_REPO_URL');
 
 /// Releases ship as APKs; elsewhere (iOS) the store delivers updates. They are
 /// of Zenith, a different app from Zenith Debug, which they can't update.
+///
+/// shortcut: neither Zenith Soar, which releases don't ship an APK of yet.
+/// Publishing one means the workflow building the soar flavor too and this
+/// picking its assets by name.
 bool get canSelfUpdate =>
-    defaultTargetPlatform == TargetPlatform.android && !isDebugFlavor;
+    defaultTargetPlatform == TargetPlatform.android &&
+    !isDebugFlavor &&
+    !isSoarFlavor;
 
 /// The running architecture as the release workflow names its APKs, or null
 /// when there is none for it.

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/app_info.dart';
 import '../core/app_page_route.dart';
 import '../providers/currency_settings_provider.dart';
+import '../providers/flight_detection_provider.dart';
 import '../providers/flight_providers.dart';
 import '../providers/navigation_provider.dart';
 import '../repositories/flight_repository.dart';
@@ -15,6 +16,7 @@ import 'aircraft_types_page.dart';
 import 'backup_settings_page.dart';
 import 'currency_settings_page.dart';
 import 'export_page.dart';
+import 'flight_detection_settings_page.dart';
 import 'map_settings_page.dart';
 import 'people_page.dart';
 import 'personal_data_page.dart';
@@ -143,6 +145,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             () => _open(const AdsbSettingsPage()),
                             null,
                           ),
+                          if (FlightDetectionChannel.supported)
+                            _tile(
+                              Icons.flight_takeoff,
+                              'Flight Detection',
+                              null,
+                              () => _open(const FlightDetectionSettingsPage()),
+                              null,
+                            ),
                           _tile(
                             Icons.photo_library_outlined,
                             'Photo Providers',

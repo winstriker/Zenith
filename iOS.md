@@ -12,6 +12,7 @@ It has been tested on an iPhone 12 with iOS 27: the logbook PDF export, saving a
 What's still left before a release:
 
 - **More testing on real iPhones**, especially longer recorded flights and older iOS versions.
+- **Automatic flight detection** builds, but hasn't been flown with yet: in particular whether iOS still relaunches Zenith at a watched airfield after it was swiped away from the app switcher.
 
 ## So why isn't there an iOS version?
 

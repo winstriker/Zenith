@@ -78,12 +78,17 @@ class FlightRepository {
   }
 
   /// The flight being recorded, if any: recording and with no end yet.
-  Future<Flight?> activeRecording() {
-    return (_database.select(_database.flights)
-          ..where((f) => f.isRecording.equals(true) & f.arrivalTime.isNull())
-          ..limit(1))
-        .getSingleOrNull();
-  }
+  Future<Flight?> activeRecording() => _activeRecording().getSingleOrNull();
+
+  /// [activeRecording] as it changes: automatic detection records from
+  /// another engine.
+  Stream<Flight?> watchActiveRecording() =>
+      _activeRecording().watchSingleOrNull();
+
+  SimpleSelectStatement<$FlightsTable, Flight> _activeRecording() =>
+      _database.select(_database.flights)
+        ..where((f) => f.isRecording.equals(true) & f.arrivalTime.isNull())
+        ..limit(1);
 
   /// Temporary flights: recorded, but not yet completed in the flight form,
   /// so not in the logbook. Newest first.
@@ -369,9 +374,16 @@ class FlightRepository {
   }
 
   /// Ends the recording of [flightId], which stays a temporary flight
-  /// spanning its first and last positions. A flight without any position
+  /// spanning its first and last positions, or from [from] to [to] when
+  /// given (a glider's take-off and landing). A flight without any position
   /// is deleted. Returns whether the flight was kept.
-  Future<bool> endSession(int flightId) {
+  Future<bool> endSession(
+    int flightId, {
+    DateTime? from,
+    DateTime? to,
+    int? dayLandings,
+    int? nightLandings,
+  }) {
     return _database.transaction(() async {
       final track = await getTrack(flightId);
       if (track.isEmpty) {
@@ -382,8 +394,10 @@ class FlightRepository {
         _database.flights,
       )..where((f) => f.id.equals(flightId))).write(
         FlightsCompanion(
-          departureTime: Value(track.first.timestamp),
-          arrivalTime: Value(track.last.timestamp),
+          departureTime: Value(from ?? track.first.timestamp),
+          arrivalTime: Value(to ?? track.last.timestamp),
+          dayLandings: Value.absentIfNull(dayLandings),
+          nightLandings: Value.absentIfNull(nightLandings),
         ),
       );
       await _database.updateNightTime(flightId);

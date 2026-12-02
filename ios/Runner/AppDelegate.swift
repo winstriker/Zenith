@@ -1,3 +1,4 @@
+import CoreLocation
 import Flutter
 import UIKit
 import UniformTypeIdentifiers
@@ -18,6 +19,9 @@ import workmanager_apple
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)
     }
+    // Set up at every launch, also when iOS relaunches the app in the
+    // background because a watched airport was reached.
+    _ = FlightDetectionHost.shared
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -42,6 +46,10 @@ final class NativeChannels: NSObject, UIDocumentPickerDelegate,
 
   init(messenger: FlutterBinaryMessenger) {
     super.init()
+    FlutterMethodChannel(name: "zenith/flight_detection", binaryMessenger: messenger)
+      .setMethodCallHandler { call, result in
+        FlightDetectionHost.shared.handle(call, result: result)
+      }
     FlutterMethodChannel(name: "zenith/file_opener", binaryMessenger: messenger)
       .setMethodCallHandler { [weak self] call, result in
         guard call.method == "open" else { return result(FlutterMethodNotImplemented) }
@@ -151,5 +159,123 @@ final class NativeChannels: NSObject, UIDocumentPickerDelegate,
   func documentInteractionControllerDidDismissOptionsMenu(_ controller: UIDocumentInteractionController) {
     interaction = nil
     previewHost = nil
+  }
+}
+
+/// Automatic flight detection, iOS side; FlightDetection.kt is the Android
+/// one. Region monitoring around the watched airports and, at one, the
+/// `flightDetectionMain` engine, which runs detection with background
+/// location.
+final class FlightDetectionHost: NSObject, CLLocationManagerDelegate {
+  static let shared = FlightDetectionHost()
+
+  private let manager = CLLocationManager()
+  private var channel: FlutterMethodChannel?
+  // Kept for as long as the app runs: the database the app's engine shares
+  // with it may run in an isolate this engine started.
+  private var engine: FlutterEngine?
+  private var running = false
+
+  override init() {
+    super.init()
+    manager.delegate = self
+  }
+
+  func handle(_ call: FlutterMethodCall, result: FlutterResult) {
+    switch call.method {
+    case "watch":
+      let airports = (call.arguments as? [String: Any])?["airports"] as? [[String: Any]] ?? []
+      watch(airports)
+      result(nil)
+    case "isRunning":
+      result(running)
+    case "start":
+      start()
+      result(nil)
+    case "stop":
+      if running { channel?.invokeMethod("stop", arguments: nil) }
+      result(nil)
+    case "batteryUnrestricted":
+      result(true)
+    case "requestBatteryExemption":
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func watch(_ airports: [[String: Any]]) {
+    guard CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else { return }
+    let radius = min(3000, manager.maximumRegionMonitoringDistance)
+    // At most 20 regions per app.
+    let regions: [CLCircularRegion] = airports.prefix(20).compactMap { airport in
+      guard let latitude = airport["latitude"] as? Double,
+        let longitude = airport["longitude"] as? Double
+      else { return nil }
+      let name = airport["name"] as? String ?? ""
+      let region = CLCircularRegion(
+        center: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
+        radius: radius,
+        identifier: "\(name) \(latitude) \(longitude)")
+      region.notifyOnExit = false
+      return region
+    }
+    // Monitoring a region again where the phone already is reports it as
+    // entered: only when the airports changed. Regions survive relaunches.
+    let current = Set(manager.monitoredRegions.map(\.identifier))
+    guard current != Set(regions.map(\.identifier)) else { return }
+    manager.monitoredRegions.forEach(manager.stopMonitoring)
+    regions.forEach(manager.startMonitoring)
+  }
+
+  func locationManager(_ manager: CLLocationManager, didStartMonitoringFor region: CLRegion) {
+    // Already inside: no entry would be reported.
+    manager.requestState(for: region)
+  }
+
+  // Also called on every entry.
+  func locationManager(
+    _ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion
+  ) {
+    if state == .inside { start() }
+  }
+
+  private func start() {
+    guard !running else { return }
+    running = true
+    // A relaunch in the background gets a few seconds: enough for the engine
+    // to start location updates, which keep the app running from then on.
+    let task = UIApplication.shared.beginBackgroundTask()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+      UIApplication.shared.endBackgroundTask(task)
+    }
+    if let channel {
+      channel.invokeMethod("start", arguments: nil)
+      return
+    }
+    let engine = FlutterEngine(name: "flight_detection", project: nil, allowHeadlessExecution: true)
+    let channel = FlutterMethodChannel(
+      name: "zenith/flight_detection_engine", binaryMessenger: engine.binaryMessenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      switch call.method {
+      case "done": self?.running = false
+      case "recorded": Self.notifyRecorded()
+      default: break
+      }
+      result(nil)
+    }
+    // Starts a session as it starts.
+    engine.run(withEntrypoint: "flightDetectionMain")
+    GeneratedPluginRegistrant.register(with: engine)
+    self.engine = engine
+    self.channel = channel
+  }
+
+  private static func notifyRecorded() {
+    let content = UNMutableNotificationContent()
+    content.title = "Flight recorded"
+    content.body = "Tap to complete it and add it to your logbook"
+    UNUserNotificationCenter.current().add(
+      UNNotificationRequest(identifier: "flight_recorded", content: content, trigger: nil))
   }
 }

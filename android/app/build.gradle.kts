@@ -48,6 +48,12 @@ android {
             dimension = "app"
             manifestPlaceholders["appName"] = "Zenith"
         }
+        // Zenith Soar: for glider pilots, installable alongside Zenith.
+        create("soar") {
+            dimension = "app"
+            applicationId = "it.winstriker.zenithsoar"
+            manifestPlaceholders["appName"] = "Zenith Soar"
+        }
     }
 
     // With --split-per-abi, also build the universal APK in the same run.

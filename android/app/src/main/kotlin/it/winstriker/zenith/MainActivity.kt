@@ -37,6 +37,8 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zenith/flight_detection")
+            .setMethodCallHandler { call, result -> FlightDetection.handle(this, call, result) }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "zenith/file_opener")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
