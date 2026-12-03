@@ -17,6 +17,7 @@ import 'backup_settings_page.dart';
 import 'currency_settings_page.dart';
 import 'export_page.dart';
 import 'flight_detection_settings_page.dart';
+import 'import_page.dart';
 import 'map_settings_page.dart';
 import 'people_page.dart';
 import 'personal_data_page.dart';
@@ -133,6 +134,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           ),
                           _tile(
                             Icons.file_download_outlined,
+                            'Import Data',
+                            null,
+                            () => _open(const ImportPage()),
+                            null,
+                          ),
+                          _tile(
+                            Icons.file_upload_outlined,
                             'Export Data',
                             null,
                             () => _open(const ExportPage()),

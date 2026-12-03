@@ -156,6 +156,25 @@ class PersonRepository {
   Future<Person?> _get(int id) => (_database.select(
     _database.people,
   )..where((p) => p.id.equals(id))).getSingleOrNull();
+
+  /// The person named [name] [surname] (case-insensitive), or a new one
+  /// when nobody by that name is in the address book yet.
+  Future<Person> findOrAddPerson({
+    required String name,
+    required String surname,
+  }) async {
+    // Two people may share a name: take the first rather than throw.
+    final existing =
+        await (_database.select(_database.people)
+              ..where(
+                (p) =>
+                    p.name.lower().equals(name.trim().toLowerCase()) &
+                    p.surname.lower().equals(surname.trim().toLowerCase()),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    return existing ?? addPerson(name: name, surname: surname);
+  }
 }
 
 final personRepositoryProvider = Provider<PersonRepository>((ref) {

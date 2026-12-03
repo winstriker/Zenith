@@ -10,8 +10,16 @@ import '../repositories/airport_repository.dart';
 import '../services/database.dart';
 
 class AirportSearchDialog extends ConsumerStatefulWidget {
-  const AirportSearchDialog({super.key, required this.title, this.searchAll});
+  const AirportSearchDialog({
+    super.key,
+    required this.title,
+    this.searchAll,
+    this.initialQuery,
+  });
   final String title;
+
+  /// What to search for straight away, e.g. a name from an imported log.
+  final String? initialQuery;
 
   /// Whether to search every airport, ignoring the search settings. Pass
   /// one to keep the choice across dialogs.
@@ -35,6 +43,12 @@ class _AirportSearchDialogState extends ConsumerState<AirportSearchDialog> {
   void initState() {
     super.initState();
     _loadRecent();
+    final initialQuery = widget.initialQuery?.trim() ?? '';
+    if (initialQuery.isNotEmpty) {
+      _controller.text = initialQuery;
+      // Searched on a timer, so not from inside initState.
+      if (initialQuery.length >= 2) _search(initialQuery);
+    }
   }
 
   @override
