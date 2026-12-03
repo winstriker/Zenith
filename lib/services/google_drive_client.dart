@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 
+import '../core/app_info.dart';
 import 'backup_service.dart';
 import 'cloud_backup_client.dart';
 import 'network.dart';
@@ -25,8 +26,14 @@ class GoogleDriveClient implements CloudBackupClient {
   final OAuthService _auth;
   static final _log = Logger('GoogleDriveClient');
 
-  static const folderName = 'Zenith Backups';
-  static const syncFolderName = 'Zenith Sync';
+  /// Zenith Soar shares Zenith's OAuth client but keeps its logbook apart:
+  /// its own folders, never Zenith's.
+  static const folderName = isSoarFlavor
+      ? 'Zenith Soar Backups'
+      : 'Zenith Backups';
+  static const syncFolderName = isSoarFlavor
+      ? 'Zenith Soar Sync'
+      : 'Zenith Sync';
 
   /// Name of the folder holding the files.
   final String folder;

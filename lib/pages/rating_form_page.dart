@@ -2,8 +2,10 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_info.dart';
 import '../core/app_page_route.dart';
 import '../models/currency.dart';
+import '../models/currency_sfcl.dart';
 import '../repositories/licence_repository.dart';
 import '../services/database.dart';
 import '../widgets/currency_widgets.dart';
@@ -25,6 +27,7 @@ class RatingFormPage extends ConsumerStatefulWidget {
 class _RatingFormPageState extends ConsumerState<RatingFormPage> {
   late RatingKind _kind = widget.rating?.kind ?? _kinds.first;
   late AircraftClass? _class = widget.rating?.aircraftClass;
+  late LaunchMethod? _launchMethod = widget.rating?.launchMethod;
   late int? _level = widget.rating?.level;
   late final _name = TextEditingController(text: widget.rating?.name);
   late final _notes = TextEditingController(text: widget.rating?.notes);
@@ -39,40 +42,54 @@ class _RatingFormPageState extends ConsumerState<RatingFormPage> {
   AircraftCategory get _category => widget.licence.category;
   bool get _otherLicence => widget.licence.kind == LicenceKind.other;
 
-  /// Kinds that make sense on the licence.
-  late final List<RatingKind> _kinds = [
-    for (final k in RatingKind.values)
-      if (switch (k) {
-        // The aeroplane class ratings, or the SPG class of a GPL.
-        RatingKind.classRating =>
-          _category == AircraftCategory.aeroplane ||
-              _category == AircraftCategory.gyroplane ||
-              _otherLicence,
-        RatingKind.typeRating || RatingKind.night => !const [
-          AircraftCategory.sailplane,
-          AircraftCategory.balloon,
-        ].contains(_category),
-        // No IR for gyroplanes.
-        RatingKind.instrument => !const [
-          AircraftCategory.sailplane,
-          AircraftCategory.balloon,
-          AircraftCategory.gyroplane,
-        ].contains(_category),
-        // Article 4f(1): issued to CPL(A) and CPL(H) holders.
-        RatingKind.vcaTypeRating =>
-          (_category == AircraftCategory.aeroplane ||
-                  _category == AircraftCategory.helicopter) &&
-              const [
-                LicenceKind.cpl,
-                LicenceKind.atpl,
-                LicenceKind.other,
-              ].contains(widget.licence.kind),
-        RatingKind.basicInstrument ||
-        RatingKind.mountain => _category == AircraftCategory.aeroplane,
-        _ => true,
-      })
-        k,
-  ];
+  /// Kinds that make sense on the licence: Part-SFCL's in Soar.
+  late final List<RatingKind> _kinds = isSoarFlavor
+      ? RatingKind.sfclKinds
+      : [
+          for (final k in RatingKind.values)
+            if (switch (k) {
+              // The aeroplane class ratings, or the SPG class of a GPL.
+              RatingKind.classRating =>
+                _category == AircraftCategory.aeroplane ||
+                    _category == AircraftCategory.gyroplane ||
+                    _otherLicence,
+              RatingKind.typeRating || RatingKind.night => !const [
+                AircraftCategory.sailplane,
+                AircraftCategory.balloon,
+              ].contains(_category),
+              // No IR for gyroplanes.
+              RatingKind.instrument => !const [
+                AircraftCategory.sailplane,
+                AircraftCategory.balloon,
+                AircraftCategory.gyroplane,
+              ].contains(_category),
+              // Article 4f(1): issued to CPL(A) and CPL(H) holders.
+              RatingKind.vcaTypeRating =>
+                (_category == AircraftCategory.aeroplane ||
+                        _category == AircraftCategory.helicopter) &&
+                    const [
+                      LicenceKind.cpl,
+                      LicenceKind.atpl,
+                      LicenceKind.other,
+                    ].contains(widget.licence.kind),
+              RatingKind.basicInstrument ||
+              RatingKind.mountain => _category == AircraftCategory.aeroplane,
+              RatingKind.cloudFlying || RatingKind.launchMethod => false,
+              _ => true,
+            })
+              k,
+        ];
+
+  /// In Soar the class ratings are the SPL's privileges (SFCL.150).
+  List<AircraftClass> get _classes => isSoarFlavor
+      ? const [AircraftClass.sailplane, AircraftClass.tmg]
+      : AircraftClass.forCategory(_otherLicence ? null : _category);
+
+  /// Soar: only the FE(S) certificate expires (SFCL.460); an "other" rating
+  /// may have a date of its own.
+  bool get _hasExpiry => isSoarFlavor
+      ? _kind == RatingKind.examiner || _kind == RatingKind.other
+      : _kind != RatingKind.mountain;
 
   /// Whether the rating is a helicopter type rating, which may be for a
   /// light single-engine type (FCL.740.H(a)(2)).
@@ -149,20 +166,28 @@ class _RatingFormPageState extends ConsumerState<RatingFormPage> {
 
   String? get _nameError {
     if (!_submitted || !_kind.hasName) return null;
-    final optional = _kind == RatingKind.towing;
-    return !optional && _name.text.trim().isEmpty
+    return !_kind.nameOptional && _name.text.trim().isEmpty
         ? '${_kind.nameLabel} is required.'
         : null;
   }
 
   String? get _classError =>
       _submitted && _kind == RatingKind.classRating && _class == null
-      ? 'Choose the class.'
+      ? (isSoarFlavor ? 'Choose the privileges.' : 'Choose the class.')
+      : null;
+
+  String? get _launchMethodError =>
+      _submitted && _kind == RatingKind.launchMethod && _launchMethod == null
+      ? 'Choose the launch method.'
       : null;
 
   Future<void> _save() async {
     setState(() => _submitted = true);
-    if (_nameError != null || _classError != null) return;
+    if (_nameError != null ||
+        _classError != null ||
+        _launchMethodError != null) {
+      return;
+    }
     setState(() => _saving = true);
     final name = _name.text.trim();
     final notes = _notes.text.trim();
@@ -170,12 +195,15 @@ class _RatingFormPageState extends ConsumerState<RatingFormPage> {
       licence: Value(widget.licence.id),
       kind: Value(_kind),
       aircraftClass: Value(_kind == RatingKind.classRating ? _class : null),
+      launchMethod: Value(
+        _kind == RatingKind.launchMethod ? _launchMethod : null,
+      ),
       name: Value(_kind.hasName && name.isNotEmpty ? name : null),
       level: Value(_kind == RatingKind.languageProficiency ? _level : null),
       issueDate: Value(_issueDate),
       lastCheckDate: Value(_hasChecks ? _lastCheck : null),
       // FCL.815(d): a mountain rating no longer expires.
-      expiryDate: Value(_kind == RatingKind.mountain ? null : _expiry),
+      expiryDate: Value(_hasExpiry ? _expiry : null),
       lightSingleEngine: Value(_helicopterType && _lightSingleEngine),
       notes: Value(notes.isEmpty ? null : notes),
     );
@@ -202,11 +230,15 @@ class _RatingFormPageState extends ConsumerState<RatingFormPage> {
   String get _title {
     final name = _name.text.trim();
     return switch (_kind) {
-      RatingKind.classRating => _class?.label ?? 'Class rating',
+      RatingKind.classRating when isSoarFlavor && _class != null =>
+        '${_class!.label} privileges',
+      RatingKind.classRating => _class?.label ?? _kind.labelFor(),
+      RatingKind.launchMethod when _launchMethod != null =>
+        '${_launchMethod!.groupLabel} privileges',
       RatingKind.instrument => 'IR',
       RatingKind.basicInstrument => 'BIR',
       _ when _kind.hasName && name.isNotEmpty => name,
-      _ => _kind.label,
+      _ => _kind.labelFor(),
     };
   }
 
@@ -226,22 +258,58 @@ class _RatingFormPageState extends ConsumerState<RatingFormPage> {
           icon: ratingKindIcon(_kind),
           value: _kind,
           items: _kinds,
-          itemLabel: (k) => k.label,
+          itemLabel: (k) => k.labelFor(),
           onChanged: _setKind,
         ),
         if (_kind == RatingKind.classRating) ...[
           const SizedBox(height: 16),
           SelectField<AircraftClass>(
-            label: 'Class',
+            label: isSoarFlavor ? 'Privileges' : 'Class',
             icon: Icons.flight,
             value: _class,
-            items: AircraftClass.forCategory(_otherLicence ? null : _category),
+            items: _classes,
             itemLabel: (c) => '${c.label} · ${c.description}',
             errorText: _classError,
             onChanged: (c) => setState(() => _class = c),
           ),
         ],
-        if (_kind.hasName) ...[
+        if (_kind == RatingKind.launchMethod) ...[
+          const SizedBox(height: 16),
+          SelectField<LaunchMethod>(
+            label: 'Launch method *',
+            icon: Icons.rocket_launch_outlined,
+            value: _launchMethod,
+            items: LaunchMethod.values,
+            itemLabel: (m) => m.label,
+            errorText: _launchMethodError,
+            onChanged: (m) => setState(() => _launchMethod = m),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'The training for it, signed in your logbook, gives the '
+              'privilege. Winch and car launch are one group: either covers '
+              'both (SFCL.155(a)).',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+        // Soar: the towing rating is for sailplanes or banners (SFCL.205).
+        if (isSoarFlavor && _kind == RatingKind.towing) ...[
+          const SizedBox(height: 16),
+          SelectField<String>(
+            label: _kind.nameLabel,
+            icon: Icons.edit_outlined,
+            value: sfclTowingNames.contains(_name.text.trim())
+                ? _name.text.trim()
+                : null,
+            items: sfclTowingNames,
+            itemLabel: (n) => '$n towing',
+            onChanged: (n) => setState(() => _name.text = n),
+          ),
+        ] else if (_kind.hasName) ...[
           const SizedBox(height: 16),
           _NameField(
             key: ValueKey(_kind),
@@ -251,7 +319,7 @@ class _RatingFormPageState extends ConsumerState<RatingFormPage> {
             errorText: _nameError,
             suggestions: _suggestions,
             onChanged: () => setState(() {}),
-            isRequired: _kind != RatingKind.towing,
+            isRequired: !_kind.nameOptional,
             capitalization: switch (_kind) {
               RatingKind.typeRating ||
               RatingKind.vcaTypeRating ||
@@ -311,22 +379,43 @@ class _RatingFormPageState extends ConsumerState<RatingFormPage> {
         if (_hasChecks) ...[
           const SizedBox(height: 16),
           OptionalDateField(
-            label: _kind == RatingKind.instructor
-                ? 'Last assessment of competence'
-                : 'Last proficiency check',
+            label: switch (_kind) {
+              RatingKind.instructor when isSoarFlavor =>
+                'Last instructor refresher training',
+              RatingKind.examiner when isSoarFlavor =>
+                'Last assessment of competence',
+              RatingKind.instructor => 'Last assessment of competence',
+              _ => 'Last proficiency check',
+            },
             icon: Icons.fact_check_outlined,
             value: _lastCheck,
             lastDate: DateTime.now(),
+            helperText: switch (_kind) {
+              RatingKind.instructor when isSoarFlavor =>
+                'Needed every 3 years, with 30 hours or 60 launches of '
+                    'instruction (SFCL.360).',
+              RatingKind.examiner when isSoarFlavor =>
+                'Revalidation needs one in the 24 months before expiry '
+                    '(SFCL.460(b)).',
+              _ => null,
+            },
             onChanged: (d) => setState(() => _lastCheck = d),
           ),
         ],
-        if (_kind == RatingKind.mountain)
+        if (!_hasExpiry)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              'The mountain rating doesn\'t expire. Its privileges need 6 '
-              'landings on mountain surfaces or a proficiency check in the '
-              'last 2 years (FCL.815(d)).',
+              switch (_kind) {
+                RatingKind.mountain =>
+                  'The mountain rating doesn\'t expire. Its privileges need 6 '
+                      'landings on mountain surfaces or a proficiency check in '
+                      'the last 2 years (FCL.815(d)).',
+                final k => switch (k.sfclReference) {
+                  final ref? => 'It doesn\'t expire ($ref).',
+                  null => 'It doesn\'t expire.',
+                },
+              },
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -341,9 +430,7 @@ class _RatingFormPageState extends ConsumerState<RatingFormPage> {
             onChanged: (d) => setState(() => _expiry = d),
           ),
         ],
-        if (_kind != RatingKind.mountain &&
-            suggested != null &&
-            suggested != _expiry) ...[
+        if (_hasExpiry && suggested != null && suggested != _expiry) ...[
           const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerLeft,

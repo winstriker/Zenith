@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_info.dart';
 import '../core/fab_hero_tags.dart';
 import '../repositories/aircraft_repository.dart';
 import '../services/database.dart';
@@ -12,10 +13,13 @@ import '../widgets/picker_sheet.dart';
 /// Full-page form that adds a custom aircraft type, or edits [type] when
 /// given. Pops the saved [IcaoAircraft].
 class AircraftTypeFormPage extends ConsumerStatefulWidget {
-  const AircraftTypeFormPage({super.key, this.type});
+  const AircraftTypeFormPage({super.key, this.type, this.soar = isSoarFlavor});
 
   /// When set, the page edits this custom type instead of adding one.
   final IcaoAircraft? type;
+
+  /// In Soar only glider, motorglider and landplane descriptions are offered.
+  final bool soar;
 
   @override
   ConsumerState<AircraftTypeFormPage> createState() =>
@@ -25,7 +29,8 @@ class AircraftTypeFormPage extends ConsumerStatefulWidget {
 class _AircraftTypeFormPageState extends ConsumerState<AircraftTypeFormPage> {
   final _formKey = GlobalKey<FormState>();
   late final _designatorCtrl = TextEditingController(
-    text: widget.type?.designator,
+    // A new glider type in Soar is most likely "ASK 21"-like: suggest GLID.
+    text: widget.type?.designator ?? (widget.soar ? 'GLID' : ''),
   );
   late final _modelCtrl = TextEditingController(
     text: widget.type?.modelFullName,
@@ -38,9 +43,19 @@ class _AircraftTypeFormPageState extends ConsumerState<AircraftTypeFormPage> {
   late WakeTurbulenceGroup _wakeGroup =
       widget.type?.wakeTurbolenceGroup ?? WakeTurbulenceGroup.Z;
   late AircraftDescription _description =
-      widget.type?.description ?? AircraftDescription.landplane;
-  late int _engineCount = widget.type?.engineCount ?? 1;
-  late EngineType _engineType = widget.type?.engineType ?? EngineType.piston;
+      widget.type?.description ??
+      (widget.soar
+          ? AircraftDescription.glider
+          : AircraftDescription.landplane);
+  // A glider has no engine; anything else defaults to a single piston.
+  late int _engineCount =
+      widget.type?.engineCount ??
+      (_description == AircraftDescription.glider ? 0 : 1);
+  late EngineType _engineType =
+      widget.type?.engineType ??
+      (_description == AircraftDescription.glider
+          ? EngineType.none
+          : EngineType.piston);
   bool _saving = false;
 
   @override
@@ -183,9 +198,27 @@ class _AircraftTypeFormPageState extends ConsumerState<AircraftTypeFormPage> {
                       label: 'Aircraft Description',
                       icon: Icons.description,
                       value: _description,
-                      items: AircraftDescription.values,
+                      items: widget.soar
+                          ? const [
+                              AircraftDescription.glider,
+                              AircraftDescription.motorglider,
+                              AircraftDescription.landplane,
+                            ]
+                          : AircraftDescription.values,
                       itemLabel: (e) => e.name,
-                      onChanged: (v) => setState(() => _description = v),
+                      onChanged: (v) => setState(() {
+                        _description = v;
+                        // Follow the description while the designator is
+                        // still a generic one (GLIM: Doc 8643 motorgliders).
+                        final generic = {
+                          AircraftDescription.glider: 'GLID',
+                          AircraftDescription.motorglider: 'GLIM',
+                        };
+                        if (generic.containsValue(_designatorCtrl.text) &&
+                            generic[v] != null) {
+                          _designatorCtrl.text = generic[v]!;
+                        }
+                      }),
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
@@ -196,9 +229,13 @@ class _AircraftTypeFormPageState extends ConsumerState<AircraftTypeFormPage> {
                       ),
                       keyboardType: TextInputType.number,
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      validator: (v) => (int.tryParse(v ?? '') ?? 0) < 1
-                          ? 'Must be at least 1'
-                          : null,
+                      validator: (v) {
+                        final n = int.tryParse(v ?? '') ?? 0;
+                        return n < 1 &&
+                                _description != AircraftDescription.glider
+                            ? 'Must be at least 1'
+                            : null;
+                      },
                       onChanged: (v) => _engineCount = int.tryParse(v) ?? 1,
                     ),
                     const SizedBox(height: 16),

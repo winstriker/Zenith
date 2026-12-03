@@ -7,21 +7,25 @@ void main() {
   List<AircraftClass> candidates(
     AircraftDescription description,
     int engines,
-    EngineType engine,
-  ) => AircraftClass.candidatesFor(
+    EngineType engine, {
+    bool soar = false,
+  }) => AircraftClass.candidatesFor(
     description: description,
     engineCount: engines,
     engineType: engine,
+    soar: soar,
   );
 
   AircraftClass? deduce(
     AircraftDescription description,
     int engines,
-    EngineType engine,
-  ) => AircraftClass.deduce(
+    EngineType engine, {
+    bool soar = false,
+  }) => AircraftClass.deduce(
     description: description,
     engineCount: engines,
     engineType: engine,
+    soar: soar,
   );
 
   const land = AircraftDescription.landplane;
@@ -87,8 +91,8 @@ void main() {
       deduce(AircraftDescription.sailplane, 0, EngineType.none),
       AircraftClass.sailplane,
     );
+    // A motorglider is a sailplane, never a TMG.
     expect(candidates(AircraftDescription.motorglider, 1, EngineType.piston), [
-      AircraftClass.tmg,
       AircraftClass.sailplane,
     ]);
     expect(
@@ -107,6 +111,78 @@ void main() {
     expect(
       deduce(AircraftDescription.ultralightAircraft, 1, EngineType.piston),
       AircraftClass.other,
+    );
+  });
+
+  test('Soar: a motorglider may be a powered sailplane or a TMG', () {
+    expect(
+      candidates(
+        AircraftDescription.motorglider,
+        1,
+        EngineType.piston,
+        soar: true,
+      ),
+      [AircraftClass.sailplane, AircraftClass.tmg],
+    );
+  });
+
+  test('Soar: only sailplanes and TMGs are flyable', () {
+    expect(
+      candidates(
+        AircraftDescription.landplane,
+        1,
+        EngineType.piston,
+        soar: true,
+      ),
+      [AircraftClass.tmg],
+    );
+    expect(
+      candidates(
+        AircraftDescription.landplane,
+        1,
+        EngineType.electric,
+        soar: true,
+      ),
+      [AircraftClass.tmg],
+    );
+    expect(
+      deduce(AircraftDescription.landplane, 1, EngineType.piston, soar: true),
+      AircraftClass.tmg,
+    );
+    expect(
+      candidates(
+        AircraftDescription.landplane,
+        2,
+        EngineType.piston,
+        soar: true,
+      ),
+      isEmpty,
+    );
+    expect(
+      candidates(AircraftDescription.landplane, 1, EngineType.jet, soar: true),
+      isEmpty,
+    );
+    expect(
+      candidates(
+        AircraftDescription.seaplane,
+        1,
+        EngineType.piston,
+        soar: true,
+      ),
+      isEmpty,
+    );
+    expect(
+      candidates(
+        AircraftDescription.helicopter,
+        1,
+        EngineType.turboprop,
+        soar: true,
+      ),
+      isEmpty,
+    );
+    expect(
+      candidates(AircraftDescription.glider, 0, EngineType.none, soar: true),
+      [AircraftClass.sailplane],
     );
   });
 

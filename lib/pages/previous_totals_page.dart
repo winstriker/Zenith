@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_info.dart';
 import '../core/fab_hero_tags.dart';
 import '../repositories/pilot_profile_repository.dart';
 import '../services/database.dart';
@@ -53,6 +54,38 @@ class _PreviousTotalsPageState extends ConsumerState<PreviousTotalsPage> {
       ],
     ),
     ('FSTD SESSIONS', [LogbookTimeField.fstd]),
+  ];
+
+  /// Soar carries forward the Part-SFCL columns: total, TMG, operational
+  /// conditions, pilot function times, and launches per method.
+  static const _soarSections = [
+    ('TIME', [LogbookTimeField.total, LogbookTimeField.tmg]),
+    (
+      'OPERATIONAL CONDITION',
+      [
+        LogbookTimeField.night,
+        LogbookTimeField.ifr,
+        LogbookTimeField.aerobatic,
+      ],
+    ),
+    (
+      'PILOT FUNCTION',
+      [
+        LogbookTimeField.pic,
+        LogbookTimeField.dual,
+        LogbookTimeField.instructor,
+        LogbookTimeField.examiner,
+      ],
+    ),
+  ];
+
+  /// The launch columns of the Soar logbook (SFCL.155(a)(1): car launches
+  /// are counted with winch ones).
+  static const _soarLaunches = [
+    LaunchMethod.aerotow,
+    LaunchMethod.winch,
+    LaunchMethod.selfLaunch,
+    LaunchMethod.bungee,
   ];
 
   @override
@@ -121,7 +154,8 @@ class _PreviousTotalsPageState extends ConsumerState<PreviousTotalsPage> {
                       bottomPadding: 0,
                     ),
                     const SizedBox(height: 16),
-                    for (final (title, fields) in _sections) ...[
+                    for (final (title, fields)
+                        in isSoarFlavor ? _soarSections : _sections) ...[
                       _Section(
                         title: title,
                         children: [
@@ -145,31 +179,53 @@ class _PreviousTotalsPageState extends ConsumerState<PreviousTotalsPage> {
                       ),
                       const SizedBox(height: 16),
                     ],
-                    _Section(
-                      title: 'LANDINGS',
-                      children: [
-                        _Row(
-                          label: 'Day',
-                          child: _CountField(
-                            key: ValueKey(('day', _generation)),
-                            value: draft.dayLandings,
-                            onChanged: (n) => setState(
-                              () => _draft = _draft!.withLandings(day: n),
+                    // The Soar logbook counts launches, not landings.
+                    if (isSoarFlavor)
+                      _Section(
+                        title: 'LAUNCHES',
+                        children: [
+                          for (final m in _soarLaunches)
+                            _Row(
+                              label: '${m.label} (${m.abbreviation})',
+                              child: _CountField(
+                                key: ValueKey((m, _generation)),
+                                value: draft.launchesOf(m.abbreviation),
+                                onChanged: (n) => setState(
+                                  () => _draft = _draft!.withLaunches(
+                                    m.abbreviation,
+                                    n,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      )
+                    else
+                      _Section(
+                        title: 'LANDINGS',
+                        children: [
+                          _Row(
+                            label: 'Day',
+                            child: _CountField(
+                              key: ValueKey(('day', _generation)),
+                              value: draft.dayLandings,
+                              onChanged: (n) => setState(
+                                () => _draft = _draft!.withLandings(day: n),
+                              ),
                             ),
                           ),
-                        ),
-                        _Row(
-                          label: 'Night',
-                          child: _CountField(
-                            key: ValueKey(('night', _generation)),
-                            value: draft.nightLandings,
-                            onChanged: (n) => setState(
-                              () => _draft = _draft!.withLandings(night: n),
+                          _Row(
+                            label: 'Night',
+                            child: _CountField(
+                              key: ValueKey(('night', _generation)),
+                              value: draft.nightLandings,
+                              onChanged: (n) => setState(
+                                () => _draft = _draft!.withLandings(night: n),
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                     if (draft.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Align(

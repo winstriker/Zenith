@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_info.dart';
 import '../core/fab_hero_tags.dart';
 import '../models/logbook_entry.dart';
 import '../providers/person_providers.dart';
@@ -53,12 +54,38 @@ class _LogbookOverridesPageState extends ConsumerState<LogbookOverridesPage> {
     ),
   ];
 
+  /// Soar only has the Part-SFCL columns: total, TMG, operational
+  /// conditions, pilot function times.
+  static const _soarSections = [
+    ('TIME', [LogbookTimeField.total, LogbookTimeField.tmg]),
+    (
+      'OPERATIONAL CONDITION',
+      [
+        LogbookTimeField.night,
+        LogbookTimeField.ifr,
+        LogbookTimeField.aerobatic,
+      ],
+    ),
+    (
+      'PILOT FUNCTION',
+      [
+        LogbookTimeField.pic,
+        LogbookTimeField.dual,
+        LogbookTimeField.instructor,
+        LogbookTimeField.examiner,
+      ],
+    ),
+  ];
+
   /// A simulator session only fills in column 11.
   static const _sessionSections = [
     ('FSTD SESSION', [LogbookTimeField.fstd]),
   ];
 
   bool get _isSession => widget.flight.isSimulatorSession;
+  List<(String, List<LogbookTimeField>)> get _overrideSections => _isSession
+      ? _sessionSections
+      : (isSoarFlavor ? _soarSections : _sections);
 
   @override
   void dispose() {
@@ -139,8 +166,7 @@ class _LogbookOverridesPageState extends ConsumerState<LogbookOverridesPage> {
                 ),
               ),
               const SizedBox(height: 16),
-              for (final (title, fields)
-                  in _isSession ? _sessionSections : _sections) ...[
+              for (final (title, fields) in _overrideSections) ...[
                 LogbookOverrideSection(
                   title: title,
                   children: [

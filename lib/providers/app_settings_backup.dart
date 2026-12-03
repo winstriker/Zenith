@@ -54,6 +54,7 @@ class AppSettingsBackup {
     CurrencySettingsNotifier.leadsKey: _Kind.stringList,
     CurrencySettingsNotifier.recencyKey: _Kind.bool,
     CurrencySettingsNotifier.timeKey: _Kind.int,
+    HideUnprivilegedLaunchesNotifier.prefsKey: _Kind.bool,
     // Flight detection. Whether it is on stays on the device: it needs
     // the device's permissions.
     FlightDetectionSettingsNotifier.categoryKey: _Kind.string,
@@ -139,6 +140,7 @@ class AppSettingsBackup {
       ..invalidate(icaoOnlyProvider)
       ..invalidate(excludedAirportTypeNamesProvider)
       ..invalidate(currencySettingsProvider)
+      ..invalidate(hideUnprivilegedLaunchesProvider)
       ..invalidate(disabledTrackProvidersProvider)
       ..invalidate(disabledHexSourcesProvider)
       ..invalidate(disabledPhotoSourcesProvider)

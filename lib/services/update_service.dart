@@ -15,15 +15,18 @@ import 'network.dart';
 const updatesRepoUrl = String.fromEnvironment('UPDATES_REPO_URL');
 
 /// Releases ship as APKs; elsewhere (iOS) the store delivers updates. They are
-/// of Zenith, a different app from Zenith Debug, which they can't update.
-///
-/// shortcut: neither Zenith Soar, which releases don't ship an APK of yet.
-/// Publishing one means the workflow building the soar flavor too and this
-/// picking its assets by name.
+/// of Zenith and Zenith Soar, different apps from their debug builds, which
+/// they can't update.
 bool get canSelfUpdate =>
     defaultTargetPlatform == TargetPlatform.android &&
     !isDebugFlavor &&
-    !isSoarFlavor;
+    !isSoarDebugFlavor;
+
+/// How the release workflow tags Zenith Soar's releases (`soar-v1.2.0+42`;
+/// Zenith's are `v1.2.0+42`). Zenith's are the repository's latest release;
+/// Soar's never are, so Zenith, even versions that predate Soar's releases,
+/// never sees them.
+const soarTagPrefix = 'soar-v';
 
 /// The running architecture as the release workflow names its APKs, or null
 /// when there is none for it.
@@ -48,6 +51,7 @@ class UpdateService {
     this.repoUrl = updatesRepoUrl,
     int? currentBuild,
     String? abi,
+    this.soar = isSoarFlavor,
   }) : _client = client ?? http.Client(),
        currentBuild = currentBuild ?? int.tryParse(appBuildNumber ?? '') ?? 0,
        abi = abi ?? _currentAbi;
@@ -59,6 +63,9 @@ class UpdateService {
   /// The architecture whose APK to download; null takes the universal one.
   final String? abi;
 
+  /// Whether this is Zenith Soar, which follows its own releases.
+  final bool soar;
+
   /// The latest release, when it is newer than this build.
   Future<AppRelease?> latestNewer() async {
     final path = Uri.tryParse(repoUrl)?.pathSegments ?? const [];
@@ -66,17 +73,11 @@ class UpdateService {
       throw const FormatException('Updates are not set up in this build');
     }
     final repo = '${path[0]}/${path[1].replaceFirst(RegExp(r'\.git$'), '')}';
-    final response = await _client
-        .get(
-          Uri.https('api.github.com', '/repos/$repo/releases/latest'),
-          headers: const {'Accept': 'application/vnd.github+json'},
-        )
-        .withTimeout();
-    if (response.statusCode != HttpStatus.ok) {
-      throw HttpException('GitHub replied ${response.statusCode}');
-    }
-    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    final json = soar ? await _latestSoar(repo) : await _get(repo, 'latest');
+    if (json == null) return null;
     final tag = json['tag_name'] as String;
+    // A Soar release marked latest by hand: not Zenith's to install.
+    if (!soar && tag.startsWith(soarTagPrefix)) return null;
     final build = int.tryParse(RegExp(r'\+(\d+)$').firstMatch(tag)?[1] ?? '');
     if (build == null || build <= currentBuild) return null;
     final assets = (json['assets'] as List).cast<Map<String, dynamic>>();
@@ -93,6 +94,42 @@ class UpdateService {
       }
     }
     throw FormatException('Release $tag has no APK for this device');
+  }
+
+  /// GitHub's [what] of [repo]'s releases (`latest`, or a list query).
+  Future<Object?> _getJson(
+    String repo,
+    String what, [
+    Map<String, String>? q,
+  ]) async {
+    final response = await _client
+        .get(
+          Uri.https('api.github.com', '/repos/$repo/releases$what', q),
+          headers: const {'Accept': 'application/vnd.github+json'},
+        )
+        .withTimeout();
+    if (response.statusCode != HttpStatus.ok) {
+      throw HttpException('GitHub replied ${response.statusCode}');
+    }
+    return jsonDecode(response.body);
+  }
+
+  Future<Map<String, dynamic>> _get(String repo, String release) async =>
+      await _getJson(repo, '/$release') as Map<String, dynamic>;
+
+  /// Soar's newest published release: Soar's are never the repository's
+  /// latest, so they are picked by tag from the newest releases.
+  Future<Map<String, dynamic>?> _latestSoar(String repo) async {
+    final releases = (await _getJson(repo, '', {'per_page': '30'}) as List)
+        .cast<Map<String, dynamic>>();
+    return releases
+        .where(
+          (r) =>
+              r['draft'] != true &&
+              r['prerelease'] != true &&
+              (r['tag_name'] as String).startsWith(soarTagPrefix),
+        )
+        .firstOrNull;
   }
 
   /// Downloads [release]'s APK into the folder the installer can read from,

@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_info.dart';
 import '../core/app_page_route.dart';
 import '../repositories/licence_repository.dart';
 import '../services/database.dart';
@@ -21,9 +22,12 @@ class LicenceFormPage extends ConsumerStatefulWidget {
 }
 
 class _LicenceFormPageState extends ConsumerState<LicenceFormPage> {
-  late LicenceKind _kind = widget.licence?.kind ?? LicenceKind.ppl;
+  late LicenceKind _kind =
+      widget.licence?.kind ??
+      (isSoarFlavor ? LicenceKind.spl : LicenceKind.ppl);
   late AircraftCategory _category =
-      widget.licence?.category ?? AircraftCategory.aeroplane;
+      widget.licence?.category ??
+      (isSoarFlavor ? AircraftCategory.sailplane : AircraftCategory.aeroplane);
   late final _number = TextEditingController(text: widget.licence?.number);
   late final _issuedBy = TextEditingController(text: widget.licence?.issuedBy);
   late final _notes = TextEditingController(text: widget.licence?.notes);
@@ -34,9 +38,12 @@ class _LicenceFormPageState extends ConsumerState<LicenceFormPage> {
   bool get _isLaplA =>
       _kind == LicenceKind.lapl && _category == AircraftCategory.aeroplane;
 
+  bool get _isSpl => isSoarFlavor && _kind == LicenceKind.spl;
+
   /// Whether a proficiency check keeps the licence itself recent: LAPL(A)
-  /// (FCL.140.A(a)(2)) and GPL (FCL.240.G(a)(2)).
-  bool get _hasLicenceCheck => _isLaplA || _kind == LicenceKind.gpl;
+  /// (FCL.140.A(a)(2)), GPL (FCL.240.G(a)(2)) and, in Soar, SPL
+  /// (SFCL.160(a)(2)).
+  bool get _hasLicenceCheck => _isLaplA || _kind == LicenceKind.gpl || _isSpl;
 
   @override
   void dispose() {
@@ -49,9 +56,8 @@ class _LicenceFormPageState extends ConsumerState<LicenceFormPage> {
   void _setKind(LicenceKind kind) {
     setState(() {
       _kind = kind;
-      if (!kind.categories.contains(_category)) {
-        _category = kind.categories.first;
-      }
+      final categories = kind.offeredCategories();
+      if (!categories.contains(_category)) _category = categories.first;
     });
   }
 
@@ -103,7 +109,7 @@ class _LicenceFormPageState extends ConsumerState<LicenceFormPage> {
           label: 'Licence',
           icon: Icons.badge_outlined,
           value: _kind,
-          items: LicenceKind.values,
+          items: LicenceKind.offered(),
           itemLabel: (k) => k == LicenceKind.other
               ? k.description
               : '${k.label} · ${k.description}',
@@ -114,7 +120,7 @@ class _LicenceFormPageState extends ConsumerState<LicenceFormPage> {
           label: 'Aircraft category',
           icon: Icons.category_outlined,
           value: _category,
-          items: _kind.categories,
+          items: _kind.offeredCategories(),
           itemLabel: (c) => '${c.label} (${c.suffix})',
           onChanged: (c) => setState(() => _category = c),
         ),
@@ -145,6 +151,9 @@ class _LicenceFormPageState extends ConsumerState<LicenceFormPage> {
           helperText: _kind == LicenceKind.gpl
               ? 'Passengers only after 10 hours as PIC on gyroplanes since '
                     'the issue (FCL.205.G(a)(2)).'
+              : _isSpl
+              ? 'Passengers only after 10 hours or 30 launches as PIC since '
+                    'the issue (SFCL.115(a)(2)(ii)).'
               : null,
           onChanged: (d) => setState(() => _issueDate = d),
         ),
@@ -158,6 +167,10 @@ class _LicenceFormPageState extends ConsumerState<LicenceFormPage> {
             helperText: _isLaplA
                 ? 'A proficiency check with an examiner keeps a LAPL(A) '
                       'recent for 2 years (FCL.140.A).'
+                : _isSpl
+                ? 'A proficiency check with an FE(S) on a sailplane keeps the '
+                      'sailplane privileges recent for 2 years '
+                      '(SFCL.160(a)(2)).'
                 : 'A proficiency check with an examiner keeps a GPL recent '
                       'for 2 years (FCL.240.G). Recency is per class or '
                       'type: with ratings entered, their check dates count.',

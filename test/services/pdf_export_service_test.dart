@@ -16,6 +16,8 @@ FlightWithStats _flight(int id) => FlightWithStats(
     arrivalTime: _dep.add(Duration(days: id, minutes: 90)),
     isRecording: false,
     proficiencyCheck: false,
+    aerobatic: false,
+    revalidationFlight: false,
     pilotRole: 'pic',
     dayLandings: 1,
   ),
@@ -99,6 +101,8 @@ void main() {
           arrivalTime: dep.add(const Duration(minutes: 45)).toLocal(),
           isRecording: false,
           proficiencyCheck: false,
+          aerobatic: false,
+          revalidationFlight: false,
           pilotRole: 'pic',
         ),
         dataPoints: const [],
@@ -323,5 +327,131 @@ void main() {
       ),
       ['100:00', '20:00'],
     );
+  });
+
+  group('Soar layout (AMC1 SFCL.050)', () {
+    FlightWithStats glide(
+      int id, {
+      LaunchMethod launch = LaunchMethod.winch,
+      String role = 'pic',
+      bool aerobatic = false,
+    }) => FlightWithStats(
+      flight: _flight(id).flight.copyWith(
+        launchMethod: Value(launch),
+        pilotRole: Value(role),
+        aerobatic: aerobatic,
+        dayLandings: const Value(2),
+      ),
+      dataPoints: const [],
+    );
+
+    test('has the sailplane columns, not the FCL ones', () {
+      final html = PdfExportService.buildLogbookHtml([glide(1)], soar: true);
+      for (final header in [
+        'LAUNCHES',
+        '<th>AT</th><th>WL</th><th>SL</th><th>BL</th>',
+        '<th>AE</th><th>NI</th><th>CL</th>',
+        '<th>PIC</th><th>DUAL</th><th>FI</th><th>FE</th>',
+        'TMG',
+        'NAME OF PIC',
+        'I certify that the entries in this log are true.',
+        "PILOT'S SIGNATURE",
+        'CL = Cloud flying',
+        'SFCL.050',
+      ]) {
+        expect(html, contains(header));
+      }
+      expect(html, isNot(contains('SINGLE-PILOT TIME')));
+      expect(html, isNot(contains('FSTD SESSION')));
+      expect(
+        PdfExportService.buildLogbookHtml([glide(1)]),
+        isNot(contains('LAUNCHES')),
+      );
+    });
+
+    test('launches go in their column and add up, with FE and AE time', () {
+      final previous = const PreviousTotals()
+          .withTime(LogbookTimeField.total, const Duration(hours: 100))
+          .withLaunches('WL', 300);
+      final html = PdfExportService.buildLogbookHtml(
+        [
+          glide(1),
+          glide(2, launch: LaunchMethod.aerotow, aerobatic: true),
+          glide(3, role: 'exm'),
+        ],
+        previousTotals: previous,
+        soar: true,
+      );
+      // Total, PIC name, AT, WL, SL, BL, AE, NI, CL, PIC, DUAL, FI, FE, TMG.
+      List<String> row(String label) =>
+          _totalsRows(html, label).single.sublist(0, 14);
+      expect(row('TOTAL THIS PAGE'), [
+        '04:30',
+        '',
+        '2',
+        '4',
+        '',
+        '',
+        '01:30',
+        '',
+        '',
+        '04:30',
+        '',
+        '',
+        '01:30',
+        '',
+      ]);
+      expect(row('TOTAL FROM PREVIOUS PAGES').sublist(0, 4), [
+        '100:00',
+        '',
+        '',
+        '300',
+      ]);
+      expect(row('TOTAL TIME').sublist(0, 4), ['104:30', '', '2', '304']);
+    });
+
+    test('previous PICUS time is PIC time, even with the PICUS setting', () {
+      final previous = const PreviousTotals()
+          .withTime(LogbookTimeField.pic, const Duration(hours: 100))
+          .withTime(LogbookTimeField.picus, const Duration(hours: 20));
+      final html = PdfExportService.buildLogbookHtml(
+        [glide(1)],
+        previousTotals: previous,
+        picusColumn: true,
+        soar: true,
+      );
+      // The PIC column (see above: total, PIC name, 4 launches, AE, NI, CL).
+      expect(
+        _totalsRows(html, 'TOTAL FROM PREVIOUS PAGES').single[9],
+        '120:00',
+      );
+    });
+
+    test('the model is the ICAO model name, unless overridden', () {
+      AircraftWithStats glider({String? type}) => AircraftWithStats(
+        id: 1,
+        tailNumber: 'D-1234',
+        icaoAircraft: 1,
+        aircraftClass: AircraftClass.sailplane,
+        description: AircraftDescription.sailplane,
+        modelFullName: 'ASK-21',
+        designator: 'GLID',
+        manufacturer: 'SCHLEICHER',
+        engineCount: 0,
+        engineType: EngineType.none,
+        wakeTurbolenceCategory: WakeTurbulenceCategory.L,
+        wakeTurbolenceGroup: WakeTurbulenceGroup.Z,
+        userInserted: false,
+        flightCount: 1,
+        logbookType: type,
+      );
+      String html(AircraftWithStats a) => PdfExportService.buildLogbookHtml([
+        inAircraft(glide(1), a),
+      ], soar: true);
+
+      expect(html(glider()), contains('>ASK-21</div>'));
+      expect(html(glider()), isNot(contains('GLID')));
+      expect(html(glider(type: 'K 21')), contains('>K 21</div>'));
+    });
   });
 }

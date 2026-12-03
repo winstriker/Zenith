@@ -5,9 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../core/app_info.dart';
 import '../core/app_page_route.dart';
 import '../core/fab_hero_tags.dart';
+import '../models/currency.dart' show LicenceWithRatings;
 import '../providers/airport_providers.dart';
+import '../providers/currency_settings_provider.dart';
 import '../providers/database_provider.dart';
 import '../providers/flight_form_provider.dart';
 import '../providers/flight_providers.dart';
@@ -107,6 +110,7 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
         // Starts now: the shared state dates from when the last form closed.
         _formNotifier.reset();
         _formNotifier.setSimulator(_simulator);
+        _defaultLaunchMethod(null);
         setState(() => _loaded++);
       });
     }
@@ -169,6 +173,7 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
       notifier.addCrewMember(member);
     }
     notifier.setProficiencyCheck(f.proficiencyCheck);
+    notifier.setRevalidationFlight(f.revalidationFlight);
     notifier.setNightLandings(f.nightLandings ?? 0);
     notifier.setDayLandings(f.dayLandings ?? 1);
     notifier.setMountainLandings(f.mountainLandings ?? 0);
@@ -176,6 +181,11 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
     if (f.instrumentMinutes != null) {
       notifier.setInstrumentTime(Duration(minutes: f.instrumentMinutes!));
     }
+    // Zenith Soar: the cloud flying time is read from the rules just set.
+    notifier.setLaunchMethod(f.launchMethod);
+    notifier.setAerobatic(f.aerobatic);
+    notifier.setSailplaneTows(f.sailplaneTows ?? 0);
+    notifier.setBannerTows(f.bannerTows ?? 0);
 
     // An airport that is gone leaves its code in the title.
     final codes = f.title.split(' → ');
@@ -207,6 +217,10 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
       notifier.setSelectedAircraft(flight.aircraftWithStats);
     }
     setState(() => _loaded++);
+    // A method already saved on the recorded flight stays.
+    if (f.isRecording && f.launchMethod == null) {
+      await _defaultLaunchMethod(flight.aircraftWithStats);
+    }
   }
 
   /// Fills the form in with what ADS-B saw of the flight. The times are in
@@ -234,6 +248,7 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
     if (arrivalTime != null) notifier.setArrInstant(arrivalTime);
 
     if (draft.aircraft != null) notifier.setSelectedAircraft(draft.aircraft);
+    _defaultLaunchMethod(draft.aircraft);
     notifier.setTrack([
       for (final p in draft.points)
         (time: p.time, latitude: p.latitude, longitude: p.longitude),
@@ -257,6 +272,7 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
         .first;
     if (aircraft != null && mounted) {
       _formNotifier.setSelectedAircraft(aircraft);
+      await _defaultLaunchMethod(aircraft);
     }
   }
 
@@ -264,12 +280,13 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
   Widget build(BuildContext context) {
     final form = ref.watch(flightFormProvider);
     final notifier = _formNotifier;
-    final holdsMountainRating =
-        ref
-            .watch(licencesStreamProvider)
-            .value
-            ?.any((l) => l.ratings.any((r) => r.kind == RatingKind.mountain)) ??
-        false;
+    final ratings = [
+      ...?ref.watch(licencesStreamProvider).value?.expand((l) => l.ratings),
+    ];
+    final holdsMountainRating = ratings.any(
+      (r) => r.kind == RatingKind.mountain,
+    );
+    final tmg = form.selectedAircraft?.aircraftClass == AircraftClass.tmg;
     final timeError = form.timeError == null
         ? null
         : Padding(
@@ -321,7 +338,7 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
                 horizontalPadding: 0,
                 bottomPadding: 16,
               ),
-              if (!widget.isEditing && draft == null) ...[
+              if (!widget.isEditing && draft == null && !isSoarFlavor) ...[
                 SegmentedButton<bool>(
                   segments: const [
                     ButtonSegment(
@@ -441,19 +458,43 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
                       ? form.mountainLandings
                       : null,
                   onMountainLandingsChanged: notifier.setMountainLandings,
+                  launchMethod: form.launchMethod,
+                  // A TMG takes off under power: it has no launch method.
+                  onLaunchMethodChanged: tmg ? null : notifier.setLaunchMethod,
+                  launchMethods: _launchMethods(watch: true),
+                  // Part-SFCL tows are flown in a TMG (SFCL.205(a)).
+                  sailplaneTows: tmg || form.sailplaneTows > 0
+                      ? form.sailplaneTows
+                      : null,
+                  onSailplaneTowsChanged: notifier.setSailplaneTows,
+                  bannerTows: tmg || form.bannerTows > 0
+                      ? form.bannerTows
+                      : null,
+                  onBannerTowsChanged: notifier.setBannerTows,
                 ),
                 const SizedBox(height: 16),
                 FlightRulesCard(
                   flightRules: form.flightRules,
                   onFlightRulesChanged: notifier.setFlightRules,
-                  instrumentTime: form.instrumentTime,
+                  // Zenith Soar: the cloud flying time, empty without any.
+                  instrumentTime: isSoarFlavor
+                      ? (form.cloudTime == Duration.zero
+                            ? null
+                            : form.cloudTime)
+                      : form.instrumentTime,
                   visualTime: form.visualTime,
                   nightTime: form.nightTime,
-                  onInstrumentTimeChanged: notifier.setInstrumentTime,
+                  onInstrumentTimeChanged: isSoarFlavor
+                      ? notifier.setCloudTime
+                      : notifier.setInstrumentTime,
                   onVisualTimeChanged: notifier.setVisualTime,
                   blockTimeKnown:
                       form.blockTime != null && !form.blockTime!.isNegative,
-                  timeError: form.instrumentError,
+                  timeError: isSoarFlavor && form.instrumentError != null
+                      ? "Cloud flying can't be longer than the flight"
+                      : form.instrumentError,
+                  aerobatic: form.aerobatic,
+                  onAerobaticChanged: notifier.setAerobatic,
                 ),
               ],
               const SizedBox(height: 16),
@@ -467,6 +508,10 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
                 onCrewMemberChanged: notifier.updateCrewMember,
                 proficiencyCheck: form.proficiencyCheck,
                 onProficiencyCheckChanged: notifier.setProficiencyCheck,
+                revalidationFlight: form.revalidationFlight,
+                onRevalidationFlightChanged: form.canBeRevalidationFlight
+                    ? notifier.setRevalidationFlight
+                    : null,
               ),
               const SizedBox(height: 16),
               RemarksCard(
@@ -667,7 +712,58 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
     );
     if (aws != null) {
       notifier.setSelectedAircraft(aws);
+      await _defaultLaunchMethod(aws);
     }
+  }
+
+  /// Zenith Soar: a TMG takes off under power, so has no launch method. A
+  /// new flight (or a recorded one being completed) starts with self-launch
+  /// in a motorglider, else the launch method of the pilot's last flight.
+  Future<void> _defaultLaunchMethod(AircraftWithStats? aircraft) async {
+    if (!isSoarFlavor) return;
+    final notifier = _formNotifier;
+    if (aircraft?.aircraftClass == AircraftClass.tmg) {
+      notifier.setLaunchMethod(null);
+      return;
+    }
+    if (widget.flightToEdit?.flight.isRecording == false) return;
+    if (aircraft?.description == AircraftDescription.motorglider) {
+      notifier.setLaunchMethod(LaunchMethod.selfLaunch);
+      return;
+    }
+    // shortcut: a method already set stays, even the self-launch of a
+    // motorglider swapped for a glider; track who set it if that bites.
+    if (ref.read(flightFormProvider).launchMethod != null) return;
+    final last = await ref.read(flightServiceProvider).lastLaunchMethod();
+    if (mounted &&
+        ref.read(flightFormProvider).launchMethod == null &&
+        _launchMethods().contains(last)) {
+      notifier.setLaunchMethod(last);
+    }
+  }
+
+  /// The launch methods the picker offers (see [offeredLaunchMethods]).
+  /// [watch] in build, to follow the licences and the setting.
+  List<LaunchMethod> _launchMethods({bool watch = false}) {
+    final licences = watch
+        ? ref.watch(licencesStreamProvider)
+        : ref.read(licencesStreamProvider);
+    final hide =
+        isSoarFlavor &&
+        (watch
+            ? ref.watch(hideUnprivilegedLaunchesProvider)
+            : ref.read(hideUnprivilegedLaunchesProvider));
+    return offeredLaunchMethods(
+      [
+        for (final l in licences.value ?? const <LicenceWithRatings>[])
+          for (final r in l.ratings)
+            if (r.kind == RatingKind.launchMethod) ?r.launchMethod,
+      ],
+      hideUnprivileged: hide,
+      current: widget.isEditing
+          ? widget.flightToEdit!.flight.launchMethod
+          : null,
+    );
   }
 
   Future<void> _save(FlightFormNotifier notifier) async {
@@ -703,6 +799,14 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
       final depDateTime = form.depTZDateTime;
       final arrDateTime = form.arrTZDateTime;
       final remarks = form.remarks.trim().isEmpty ? null : form.remarks.trim();
+      // Soar: without a block time the cloud time can't be told, so the
+      // rules stay as they are rather than turning into VFR.
+      final (
+        flightRules,
+        instrumentMinutes,
+      ) = isSoarFlavor && form.cloudTime != null
+          ? cloudFlyingRules(form.cloudTime, form.blockTime)
+          : (form.flightRules, form.instrumentTime?.inMinutes);
 
       if (form.isSimulator) {
         // A session keeps none of a flight's route, aircraft or rules.
@@ -765,14 +869,19 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
             0,
             form.dayLandings + form.nightLandings,
           ),
-          flightRules: form.flightRules,
+          flightRules: flightRules,
           remarks: form.remarks.trim().isEmpty ? null : form.remarks.trim(),
           departureIanaLocation: form.depZone,
           arrivalIanaLocation: form.arrZone,
           pilotRole: form.pilotRole.name,
-          instrumentMinutes: form.instrumentTime?.inMinutes,
+          instrumentMinutes: instrumentMinutes,
           nightMinutes: form.nightTime?.inMinutes,
+          launchMethod: form.launchMethod,
+          aerobatic: form.aerobatic,
+          sailplaneTows: form.sailplaneTows,
+          bannerTows: form.bannerTows,
           proficiencyCheck: form.isProficiencyCheck,
+          revalidationFlight: form.isRevalidationFlight,
           crew: form.crewMembers,
           signatureFile: signature,
         );
@@ -792,14 +901,19 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
             0,
             form.dayLandings + form.nightLandings,
           ),
-          flightRules: form.flightRules,
+          flightRules: flightRules,
           remarks: form.remarks.trim().isEmpty ? null : form.remarks.trim(),
           departureIanaLocation: form.depZone,
           arrivalIanaLocation: form.arrZone,
           pilotRole: form.pilotRole.name,
-          instrumentMinutes: form.instrumentTime?.inMinutes,
+          instrumentMinutes: instrumentMinutes,
           nightMinutes: form.nightTime?.inMinutes,
+          launchMethod: form.launchMethod,
+          aerobatic: form.aerobatic,
+          sailplaneTows: form.sailplaneTows,
+          bannerTows: form.bannerTows,
           proficiencyCheck: form.isProficiencyCheck,
+          revalidationFlight: form.isRevalidationFlight,
           crew: form.crewMembers,
           signatureFile: storedSignature,
         );

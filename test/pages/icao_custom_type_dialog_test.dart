@@ -78,6 +78,11 @@ void main() {
   });
 
   testWidgets('"Custom types only" hides the stock types', (tester) async {
+    // Tall enough for every card of the lazy list, the generic GLID and
+    // GLIM added on load included.
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.runAsync(() async {
       await db
           .into(db.icaoAircrafts)

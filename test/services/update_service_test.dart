@@ -110,6 +110,57 @@ void main() {
     );
   });
 
+  test('Zenith never takes a Soar release, even marked latest', () async {
+    expect(
+      await _service(
+        'soar-v1.0.0+11',
+        assets: ['zenith-soar-1.0.0+11-universal.apk'],
+      ).latestNewer(),
+      isNull,
+    );
+  });
+
+  test('Soar takes its newest published release from the list', () async {
+    Map<String, dynamic> release(
+      String tag, {
+      bool draft = false,
+      bool prerelease = false,
+    }) => {
+      'tag_name': tag,
+      'draft': draft,
+      'prerelease': prerelease,
+      'body': 'Notes of $tag',
+      'assets': [
+        {
+          'name': 'zenith-${tag.replaceFirst('v', '')}-universal.apk',
+          'browser_download_url': 'https://dl/$tag',
+        },
+      ],
+    };
+    UpdateService soar(List<Map<String, dynamic>> releases) => UpdateService(
+      repoUrl: 'https://github.com/winstriker/Zenith',
+      currentBuild: 10,
+      soar: true,
+      client: MockClient((request) async {
+        expect(request.url.path, '/repos/winstriker/Zenith/releases');
+        return http.Response(jsonEncode(releases), 200);
+      }),
+    );
+
+    final found = await soar([
+      release('soar-v1.1.0+13', draft: true),
+      release('v1.1.0+12'),
+      release('soar-v1.1.0+12', prerelease: true),
+      release('soar-v1.0.0+11'),
+      release('v1.0.0+11'),
+    ]).latestNewer();
+    expect(found?.version, 'soar-v1.0.0+11');
+    expect(found?.apkUrl, Uri.parse('https://dl/soar-v1.0.0+11'));
+
+    expect(await soar([release('v1.1.0+12')]).latestNewer(), isNull);
+    expect(await soar([release('soar-v1.0.0+10')]).latestNewer(), isNull);
+  });
+
   test('no repository set up is an error', () {
     expect(
       UpdateService(repoUrl: 'https://github.com/').latestNewer(),

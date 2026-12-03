@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_info.dart';
 import '../models/currency.dart';
+import '../models/currency_sfcl.dart';
 import '../repositories/licence_repository.dart';
 import '../services/currency_reminders.dart';
 import '../services/database.dart';
@@ -52,12 +54,20 @@ final currencyItemsProvider = Provider<AsyncValue<List<CurrencyItem>>>((ref) {
     return const AsyncLoading();
   }
   final today = dateOnly(DateTime.now());
-  final items = CurrencyCalculator(
-    licences: licences.requireValue,
-    medicals: medicals.requireValue,
-    flights: flights.requireValue,
-    today: today,
-  ).compute();
+  // Soar follows Part-SFCL, Zenith Part-FCL.
+  final items = isSoarFlavor
+      ? SfclCurrencyCalculator(
+          licences: licences.requireValue,
+          medicals: medicals.requireValue,
+          flights: flights.requireValue,
+          today: today,
+        ).compute()
+      : CurrencyCalculator(
+          licences: licences.requireValue,
+          medicals: medicals.requireValue,
+          flights: flights.requireValue,
+          today: today,
+        ).compute();
   items.sort((a, b) {
     final ua = a.validUntil;
     final ub = b.validUntil;

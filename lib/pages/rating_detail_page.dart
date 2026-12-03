@@ -77,7 +77,7 @@ class _RatingDetailView extends ConsumerWidget {
     ];
     final description = switch (rating.kind) {
       RatingKind.classRating => rating.aircraftClass?.description,
-      _ => rating.kind.label,
+      _ => rating.kind.labelFor(),
     };
 
     return Scaffold(

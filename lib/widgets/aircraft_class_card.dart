@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_info.dart';
 import '../models/aircraft_class.dart';
 import 'base_card.dart';
 import 'info_chip.dart';
@@ -81,6 +82,19 @@ class AircraftClassCard extends StatelessWidget {
   }
 }
 
+/// The class picker's sections: in Soar just sailplane and TMG, both
+/// flown on a Part-SFCL licence.
+List<(String, List<AircraftClass>)> _pickerGroups(bool soar) => soar
+    ? const [
+        ('Part-SFCL', [AircraftClass.sailplane, AircraftClass.tmg]),
+      ]
+    : [
+        ('Class ratings', AircraftClass.classRatings),
+        ('Gyroplanes (GPL)', [AircraftClass.spg]),
+        ('Type rating', [AircraftClass.type]),
+        ('Other licences', AircraftClass.nonPartFcl),
+      ];
+
 /// What the user did in the class picker.
 class AircraftClassChoice {
   const AircraftClassChoice(this.aircraftClass);
@@ -91,10 +105,13 @@ class AircraftClassChoice {
 
 /// Lets the user pick the class of an aircraft. [candidates] are marked as
 /// matching the aircraft type. Returns null when dismissed.
+///
+/// In Soar ([soar]) only sailplane and TMG are offered.
 Future<AircraftClassChoice?> showAircraftClassPicker(
   BuildContext context, {
   required AircraftClass? selected,
   required List<AircraftClass> candidates,
+  bool soar = isSoarFlavor,
 }) {
   return showModalBottomSheet<AircraftClassChoice>(
     context: context,
@@ -143,14 +160,10 @@ Future<AircraftClassChoice?> showAircraftClassPicker(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
               child: Text('Aircraft Class', style: theme.textTheme.titleLarge),
             ),
-            header('Class ratings'),
-            for (final value in AircraftClass.classRatings) option(value),
-            header('Gyroplanes (GPL)'),
-            option(AircraftClass.spg),
-            header('Type rating'),
-            option(AircraftClass.type),
-            header('Other licences'),
-            for (final value in AircraftClass.nonPartFcl) option(value),
+            for (final (headerText, group) in _pickerGroups(soar)) ...[
+              header(headerText),
+              for (final value in group) option(value),
+            ],
             if (selected != null) ...[
               const Divider(),
               ListTile(

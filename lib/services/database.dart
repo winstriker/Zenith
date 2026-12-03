@@ -12,6 +12,7 @@ import '../models/aircraft_type_enums.dart';
 import '../models/airport_type.dart';
 import '../models/crew.dart';
 import '../models/flight_track.dart';
+import '../models/launch_method.dart';
 import '../models/licence.dart';
 import '../models/logbook_overrides.dart';
 import '../models/previous_totals.dart';
@@ -24,6 +25,7 @@ export '../models/aircraft_photo.dart';
 export '../models/aircraft_type_enums.dart';
 export '../models/airport_type.dart';
 export '../models/crew.dart';
+export '../models/launch_method.dart';
 export '../models/licence.dart';
 export '../models/logbook_overrides.dart';
 export '../models/previous_totals.dart';
@@ -299,6 +301,27 @@ class Flights extends Table {
   /// inside the app's signature folder, laid over the remarks in the
   /// exported logbook.
   TextColumn get signatureFile => text().nullable()();
+
+  /// Zenith Soar: how the sailplane was launched (AMC1 SFCL.050(a)(2)(vi)).
+  /// Every landing of the entry counts as a launch of this method. Null when
+  /// not known, and for powered aircraft.
+  TextColumn get launchMethod => textEnum<LaunchMethod>().nullable()();
+
+  /// Zenith Soar: whether the flight was aerobatic, an operational condition
+  /// of the logbook (AMC1 SFCL.050(a)(2)(ix)).
+  BoolColumn get aerobatic => boolean().withDefault(const Constant(false))();
+
+  /// How many sailplanes and banners were towed: what keeps a towing rating
+  /// usable (SFCL.205(f), FCL.805). Null when none.
+  IntColumn get sailplaneTows => integer().nullable()();
+  IntColumn get bannerTows => integer().nullable()();
+
+  /// Zenith: a dual flight that is part of an SEP/TMG class rating or
+  /// single-engine helicopter type rating revalidation, or of an LAPL
+  /// holder's recency: the instructor signs it in the remarks
+  /// (AMC1 FCL.050(i)(10)(iv)).
+  BoolColumn get revalidationFlight =>
+      boolean().withDefault(const Constant(false))();
 }
 
 @DataClassName('Person')
@@ -401,6 +424,10 @@ class LicenceRatings extends Table {
   /// What the pilot calls it: the type rating endorsement ("A320"), the
   /// instructor certificate ("FI(A)"), the language...
   TextColumn get name => text().nullable()();
+
+  /// The launching method, for a [RatingKind.launchMethod] privilege
+  /// (SFCL.155).
+  TextColumn get launchMethod => textEnum<LaunchMethod>().nullable()();
 
   /// Language proficiency level (4 to 6).
   IntColumn get level => integer().nullable()();
@@ -900,7 +927,7 @@ class LogbookDatabase extends _$LogbookDatabase {
   static LogbookDatabase? _instance;
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -908,6 +935,18 @@ class LogbookDatabase extends _$LogbookDatabase {
       await m.createAll();
       for (final statement in SyncService.schema) {
         await customStatement(statement);
+      }
+    },
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.addColumn(flights, flights.launchMethod);
+        await m.addColumn(flights, flights.aerobatic);
+        await m.addColumn(flights, flights.sailplaneTows);
+        await m.addColumn(flights, flights.bannerTows);
+        await m.addColumn(licenceRatings, licenceRatings.launchMethod);
+      }
+      if (from < 3) {
+        await m.addColumn(flights, flights.revalidationFlight);
       }
     },
   );

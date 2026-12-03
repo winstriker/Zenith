@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zenith/models/currency.dart';
 import 'package:zenith/repositories/licence_repository.dart';
 import 'package:zenith/services/database.dart';
+import 'package:zenith/services/flight_service.dart';
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -50,6 +51,7 @@ void main() {
     bool recording = false,
     bool check = false,
     LogbookOverrides? overrides,
+    LaunchMethod? launch,
   }) => db
       .into(db.flights)
       .insert(
@@ -64,6 +66,7 @@ void main() {
           nightLandings: const Value(1),
           logbookOverrides: Value(overrides),
           proficiencyCheck: Value(check),
+          launchMethod: Value(launch),
         ),
       );
 
@@ -222,5 +225,65 @@ void main() {
     final flights = await repo.currencyFlights(since: DateTime(2026));
     flights.sort((a, b) => a.date.compareTo(b.date));
     expect(flights.map((f) => f.proficiencyCheck), [true, false]);
+  });
+
+  test('Part-SFCL: launch method and time as examiner', () async {
+    final dep = DateTime(2026, 5, 3, 10);
+    await addFlight(dep: dep, role: 'exm', launch: LaunchMethod.winch);
+    await addFlight(dep: dep.add(const Duration(days: 1)));
+
+    final flights = await repo.currencyFlights(since: DateTime(2026));
+    flights.sort((a, b) => a.date.compareTo(b.date));
+    expect(flights[0].launchMethod, LaunchMethod.winch);
+    expect(flights[0].examiner, const Duration(minutes: 90));
+    expect(flights[1].launchMethod, isNull);
+    expect(flights[1].examiner, Duration.zero);
+  });
+
+  test('Part-SFCL: tows, saved and edited by the flight service', () async {
+    final service = FlightService(db);
+    final id = await service.addFlight(
+      departureId: null,
+      arrivalId: null,
+      title: 'Tow',
+      departureTime: DateTime(2026, 5, 3, 10),
+      sailplaneTows: 3,
+      bannerTows: 1,
+    );
+    var flight = (await repo.currencyFlights(since: DateTime(2026))).single;
+    expect((flight.sailplaneTows, flight.bannerTows), (3, 1));
+
+    await service.updateFlight(
+      flightId: id,
+      departureId: null,
+      arrivalId: null,
+      title: 'Tow',
+      departureTime: DateTime(2026, 5, 3, 10),
+      sailplaneTows: 4,
+    );
+    flight = (await repo.currencyFlights(since: DateTime(2026))).single;
+    expect((flight.sailplaneTows, flight.bannerTows), (4, 0));
+    // None is stored as null, not 0.
+    final row = await db.select(db.flights).getSingle();
+    expect(row.bannerTows, isNull);
+  });
+
+  test('Part-SFCL: a launch method privilege keeps its method', () async {
+    final licence = await repo.addLicence(
+      LicencesCompanion.insert(
+        kind: LicenceKind.spl,
+        category: AircraftCategory.sailplane,
+      ),
+    );
+    await repo.addRating(
+      LicenceRatingsCompanion.insert(
+        licence: licence,
+        kind: RatingKind.launchMethod,
+        launchMethod: const Value(LaunchMethod.car),
+      ),
+    );
+    final rating = (await repo.watchLicences().first).single.ratings.single;
+    expect(rating.launchMethod, LaunchMethod.car);
+    expect(rating.title, 'Winch and car launch privileges');
   });
 }

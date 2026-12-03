@@ -302,6 +302,25 @@ void main() {
     );
   });
 
+  test('keeps the other app\'s index pointer in the description', () async {
+    telegram.description =
+        'Zenith keeps your logbook backups in this chat.\n\n'
+        'zenith-soar-index:7 soar-file';
+    await client.upload(_name(1), _bytes(5));
+    expect(telegram.description, contains('zenith-soar-index:7 soar-file'));
+    expect(telegram.description, contains('zenith-index:'));
+
+    // Its own pointer is replaced, not added again.
+    await client.upload(_name(2), _bytes(5));
+    expect(
+      RegExp(
+        '^zenith-index:',
+        multiLine: true,
+      ).allMatches(telegram.description),
+      hasLength(1),
+    );
+  });
+
   test('finds the index through the description when unpinned', () async {
     await client.upload(_name(1), _bytes(25));
     telegram.pinned = null;

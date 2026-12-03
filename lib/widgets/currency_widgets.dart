@@ -22,6 +22,8 @@ IconData ratingKindIcon(RatingKind kind) => switch (kind) {
   RatingKind.instrument || RatingKind.basicInstrument => Icons.explore_outlined,
   RatingKind.night => Icons.nightlight_outlined,
   RatingKind.mountain => Icons.terrain_outlined,
+  RatingKind.cloudFlying => Icons.cloud_outlined,
+  RatingKind.launchMethod => Icons.rocket_launch_outlined,
   RatingKind.instructor || RatingKind.examiner => Icons.school_outlined,
   RatingKind.languageProficiency => Icons.translate,
   RatingKind.aerobatic ||

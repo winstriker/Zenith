@@ -237,6 +237,14 @@ class LicenceRepository {
           : Duration.zero,
       mountainLandings: simulator == null ? flight.mountainLandings ?? 0 : 0,
       cruiseRelief: selfRole == CrewRole.crcp,
+      launchMethod: simulator == null ? flight.launchMethod : null,
+      sailplaneTows: simulator == null ? flight.sailplaneTows ?? 0 : 0,
+      bannerTows: simulator == null ? flight.bannerTows ?? 0 : 0,
+      // From the role, not the logbook's examiner column: FE(S) time counts
+      // for FI(S) recency (SFCL.360(b)).
+      examiner: simulator == null && selfRole == CrewRole.exm
+          ? entry.time(LogbookTimeField.total)
+          : Duration.zero,
     );
   }
 }

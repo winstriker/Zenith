@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_info.dart';
 import '../models/logbook_entry.dart';
 import '../utils/duration_formatter.dart';
 import 'duration_field.dart';
@@ -34,6 +35,9 @@ class FlightRulesCard extends StatelessWidget {
     this.instrumentOverridden = false,
     this.visualOverridden = false,
     this.nightOverridden = false,
+    this.cloudFlying = isSoarFlavor,
+    this.aerobatic = false,
+    this.onAerobaticChanged,
   });
 
   final String flightRules;
@@ -53,6 +57,14 @@ class FlightRulesCard extends StatelessWidget {
   final bool visualOverridden;
   final bool nightOverridden;
 
+  /// Zenith Soar: the operational conditions of a sailplane flight (AMC1
+  /// SFCL.050) instead: [instrumentTime] is the time flown in cloud, typed
+  /// in when [onInstrumentTimeChanged] is given, then night time and
+  /// whether the flight was [aerobatic].
+  final bool cloudFlying;
+  final bool aerobatic;
+  final ValueChanged<bool>? onAerobaticChanged;
+
   bool get _editable => onFlightRulesChanged != null;
 
   @override
@@ -63,6 +75,7 @@ class FlightRulesCard extends StatelessWidget {
       color: cs.onSurfaceVariant,
       fontWeight: FontWeight.w600,
     );
+    if (cloudFlying) return _conditions(context, labelStyle);
     final mixed =
         _editable && FlightRulesKind.of(flightRules) == FlightRulesKind.mixed;
 
@@ -131,6 +144,72 @@ class FlightRulesCard extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+            if (timeError != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 32, top: 4),
+                child: Text(
+                  timeError!,
+                  style: theme.textTheme.bodySmall?.copyWith(color: cs.error),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _conditions(BuildContext context, TextStyle? labelStyle) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final onAerobaticChanged = this.onAerobaticChanged;
+    return Card(
+      margin: const EdgeInsets.all(0),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.cloud_outlined,
+                  color: cs.onSurfaceVariant,
+                  size: 20,
+                ),
+                const SizedBox(width: 12),
+                _TimeCell(
+                  label: 'CLOUD',
+                  labelStyle: labelStyle,
+                  child: onInstrumentTimeChanged != null
+                      ? _input(context, instrumentTime, onInstrumentTimeChanged)
+                      : _value(context, instrumentTime, instrumentOverridden),
+                ),
+                _TimeCell(
+                  label: 'NIGHT',
+                  labelStyle: labelStyle,
+                  child: _value(context, nightTime, nightOverridden),
+                ),
+                _TimeCell(
+                  label: 'AEROBATIC',
+                  labelStyle: labelStyle,
+                  child: onAerobaticChanged == null
+                      ? Text(
+                          aerobatic ? 'Yes' : 'No',
+                          style: _valueStyle(context),
+                        )
+                      : Align(
+                          alignment: Alignment.centerLeft,
+                          child: Switch(
+                            value: aerobatic,
+                            onChanged: onAerobaticChanged,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                          ),
+                        ),
+                ),
+              ],
             ),
             if (timeError != null)
               Padding(

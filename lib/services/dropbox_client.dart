@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 
+import '../core/app_info.dart';
 import 'backup_service.dart';
 import 'cloud_backup_client.dart';
 import 'network.dart';
@@ -24,8 +25,12 @@ class DropboxClient implements CloudBackupClient {
   final OAuthService _auth;
   static final _log = Logger('DropboxClient');
 
-  static const backupFolder = '/Zenith Backups';
-  static const syncFolder = '/Zenith Sync';
+  /// Zenith Soar shares Zenith's Dropbox app but keeps its logbook apart:
+  /// its own folders, never Zenith's.
+  static const backupFolder = isSoarFlavor
+      ? '/Zenith Soar Backups'
+      : '/Zenith Backups';
+  static const syncFolder = isSoarFlavor ? '/Zenith Soar Sync' : '/Zenith Sync';
 
   final String folder;
 

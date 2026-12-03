@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/app_info.dart';
 import '../core/app_page_route.dart';
 import '../core/fab_hero_tags.dart';
 import '../providers/database_provider.dart';
@@ -126,7 +127,11 @@ class _ExportPageState extends ConsumerState<ExportPage> {
                 color: Theme.of(context).colorScheme.primary,
               ),
               title: const Text('PDF'),
-              subtitle: const Text('2026 EASA Part-FCL compliant'),
+              subtitle: const Text(
+                isSoarFlavor
+                    ? '2026 EASA Part-SFCL compliant'
+                    : '2026 EASA Part-FCL compliant',
+              ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.push(
                 context,

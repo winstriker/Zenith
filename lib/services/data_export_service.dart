@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:intl/intl.dart';
 import 'package:logging/logging.dart';
 
+import '../core/app_info.dart';
 import '../models/logbook_entry.dart';
 import 'database.dart';
 import 'file_opener.dart';
@@ -66,7 +67,8 @@ class DataExportService {
     'Day landings',
     'Night landings',
     'Night',
-    'IFR',
+    // Soar stores cloud flying time as IFR time.
+    isSoarFlavor ? 'Cloud flying' : 'IFR',
     'PIC',
     'PICUS',
     'Co-pilot',
@@ -79,6 +81,10 @@ class DataExportService {
     'Flight rules',
     'Approach',
     'Crew',
+    'Launch method',
+    'Aerobatic',
+    'Sailplane tows',
+    'Banner tows',
   ];
 
   static final _date = DateFormat('yyyy-MM-dd');
@@ -168,6 +174,10 @@ class DataExportService {
         f.flightRules ?? '',
         f.approachType ?? '',
         _crewLine(crewByFlight[f.id] ?? const []),
+        f.launchMethod?.label ?? '',
+        f.aerobatic ? 'Yes' : '',
+        count(f.sailplaneTows ?? 0),
+        count(f.bannerTows ?? 0),
       ]);
     }
     // A byte order mark, for spreadsheets to read it as UTF-8.
@@ -265,7 +275,12 @@ class DataExportService {
       'mountainLandings': f.mountainLandings,
       'nightMinutes': f.nightMinutes,
       'instrumentMinutes': f.instrumentMinutes,
+      'launchMethod': f.launchMethod?.name,
+      'aerobatic': f.aerobatic,
+      'sailplaneTows': f.sailplaneTows,
+      'bannerTows': f.bannerTows,
       'proficiencyCheck': f.proficiencyCheck,
+      'revalidationFlight': f.revalidationFlight,
       'remarks': f.remarks,
       'crew': [
         for (final m in crew)

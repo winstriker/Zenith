@@ -37,6 +37,21 @@ class FlightService {
     return row?.read(database.flights.signatureFile);
   }
 
+  /// The launch method of the pilot's most recent flight that has one: what
+  /// a new Zenith Soar flight defaults to.
+  Future<LaunchMethod?> lastLaunchMethod() async {
+    final flight =
+        await (database.select(database.flights)
+              ..where((f) => f.launchMethod.isNotNull())
+              ..orderBy([(f) => OrderingTerm.desc(f.departureTime)])
+              ..limit(1))
+            .getSingleOrNull();
+    return flight?.launchMethod;
+  }
+
+  /// Tow counts are stored as null when there are none.
+  static int? _tows(int? count) => count == null || count <= 0 ? null : count;
+
   /// Returns the id of the new flight.
   Future<int> addFlight({
     required int? departureId,
@@ -58,8 +73,23 @@ class FlightService {
     int? instrumentMinutes,
     int? nightMinutes,
     bool proficiencyCheck = false,
+
+    /// Zenith: a dual flight of a class rating revalidation or LAPL recency,
+    /// which names its instructor in the remarks.
+    bool revalidationFlight = false,
     String? signatureFile,
     List<CrewMember> crew = const [],
+
+    /// Zenith Soar: how the sailplane was launched (null for a TMG, which
+    /// takes off under power, and when not known).
+    LaunchMethod? launchMethod,
+
+    /// Zenith Soar: whether the flight was aerobatic.
+    bool aerobatic = false,
+
+    /// Zenith Soar: sailplanes and banners towed (SFCL.205).
+    int? sailplaneTows,
+    int? bannerTows,
   }) async {
     return database.transaction(() async {
       final flightId = await database
@@ -86,6 +116,11 @@ class FlightService {
               instrumentMinutes: Value(instrumentMinutes),
               nightMinutes: Value(nightMinutes),
               proficiencyCheck: Value(proficiencyCheck),
+              revalidationFlight: Value(revalidationFlight),
+              launchMethod: Value(launchMethod),
+              aerobatic: Value(aerobatic),
+              sailplaneTows: Value(_tows(sailplaneTows)),
+              bannerTows: Value(_tows(bannerTows)),
               signatureFile: Value(signatureFile),
             ),
           );
@@ -115,8 +150,14 @@ class FlightService {
     int? instrumentMinutes,
     int? nightMinutes,
     bool proficiencyCheck = false,
+    bool revalidationFlight = false,
     List<CrewMember> crew = const [],
     bool isRecording = false,
+
+    LaunchMethod? launchMethod,
+    bool aerobatic = false,
+    int? sailplaneTows,
+    int? bannerTows,
 
     /// The stored signature file, or null to remove it. Absent leaves the
     /// signature as it is.
@@ -150,7 +191,12 @@ class FlightService {
           instrumentMinutes: Value(instrumentMinutes),
           nightMinutes: Value(nightMinutes),
           proficiencyCheck: Value(proficiencyCheck),
+          revalidationFlight: Value(revalidationFlight),
           isRecording: Value(isRecording),
+          launchMethod: Value(launchMethod),
+          aerobatic: Value(aerobatic),
+          sailplaneTows: Value(_tows(sailplaneTows)),
+          bannerTows: Value(_tows(bannerTows)),
           signatureFile: signatureFile,
         ),
       );

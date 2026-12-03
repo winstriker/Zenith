@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_info.dart';
 import '../repositories/licence_repository.dart';
 import '../services/database.dart';
 import '../widgets/licence_form_widgets.dart';
@@ -18,7 +19,8 @@ class MedicalFormPage extends ConsumerStatefulWidget {
 
 class _MedicalFormPageState extends ConsumerState<MedicalFormPage> {
   late MedicalClass _class =
-      widget.medical?.medicalClass ?? MedicalClass.class2;
+      widget.medical?.medicalClass ??
+      (isSoarFlavor ? MedicalClass.lapl : MedicalClass.class2);
   late DateTime? _examination = widget.medical?.examinationDate;
   late DateTime? _expiry = widget.medical?.expiryDate;
   late final _limitations = TextEditingController(
@@ -76,7 +78,7 @@ class _MedicalFormPageState extends ConsumerState<MedicalFormPage> {
         const SizedBox(height: 8),
         SegmentedButton<MedicalClass>(
           segments: [
-            for (final c in MedicalClass.values)
+            for (final c in MedicalClass.offered())
               ButtonSegment(
                 value: c,
                 label: Text(
@@ -89,6 +91,17 @@ class _MedicalFormPageState extends ConsumerState<MedicalFormPage> {
           selected: {_class},
           onSelectionChanged: (s) => setState(() => _class = s.first),
         ),
+        if (isSoarFlavor)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'An SPL needs at least a LAPL medical or a medical declaration: '
+              'enter a declaration as Other (MED.A.030).',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
         const SizedBox(height: 24),
         OptionalDateField(
           label: 'Examination date',

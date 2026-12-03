@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zenith/services/data_export_service.dart';
 import 'package:zenith/services/database.dart';
@@ -12,6 +13,7 @@ FlightWithStats _flight(
   String role = 'pic',
   String? remarks,
   int days = 0,
+  bool revalidation = false,
 }) => FlightWithStats(
   flight: Flight(
     syncId: 'sync-$id',
@@ -21,6 +23,8 @@ FlightWithStats _flight(
     arrivalTime: _dep.add(Duration(days: days, minutes: 90)),
     isRecording: false,
     proficiencyCheck: false,
+    aerobatic: false,
+    revalidationFlight: revalidation,
     pilotRole: role,
     dayLandings: 2,
     remarks: remarks,
@@ -72,7 +76,7 @@ void main() {
     test('PICUS time goes in its own column, with crew and remarks', () {
       final rows = _rows(
         DataExportService.buildCsv(
-          [_flight(1, role: 'dual')],
+          [_flight(1, role: 'dual', revalidation: true)],
           crewByFlight: {
             1: [_instructor],
           },
@@ -98,7 +102,14 @@ void main() {
       final doc =
           jsonDecode(
                 DataExportService.buildJson(
-                  [_flight(1, role: 'dual', remarks: 'Stalls')],
+                  [
+                    _flight(
+                      1,
+                      role: 'dual',
+                      remarks: 'Stalls',
+                      revalidation: true,
+                    ),
+                  ],
                   crewByFlight: {
                     1: [_instructor],
                   },
@@ -113,6 +124,7 @@ void main() {
       expect(flight['id'], 'sync-1');
       expect(flight['departureTime'], '2026-11-13T08:00:00.000Z');
       expect(flight['remarks'], 'Stalls');
+      expect(flight['revalidationFlight'], isTrue);
       expect(flight.containsKey('aircraft'), isFalse);
       expect(flight['crew'], [
         {'name': 'Anna', 'surname': 'Rossi', 'role': CrewRole.ins.abbreviation},
@@ -125,5 +137,59 @@ void main() {
         'remarks': 'Instructor Anna Rossi. Stalls',
       });
     });
+  });
+
+  test('flights have their launch method and aerobatic flag', () {
+    final glide = FlightWithStats(
+      flight: _flight(1).flight.copyWith(
+        launchMethod: const Value(LaunchMethod.car),
+        aerobatic: true,
+      ),
+      dataPoints: const [],
+    );
+    final rows = _rows(
+      DataExportService.buildCsv([glide, _flight(2, days: 1)]),
+    );
+    final col = DataExportService.csvHeader.indexOf;
+    expect(rows[1][col('Launch method')], 'Car launch');
+    expect(rows[1][col('Aerobatic')], 'Yes');
+    expect(rows[2][col('Launch method')], '');
+    expect(rows[2][col('Aerobatic')], '');
+
+    final flights =
+        (jsonDecode(DataExportService.buildJson([glide, _flight(2, days: 1)]))
+                as Map<String, dynamic>)['flights']
+            as List;
+    final [soar, plain] = flights.cast<Map<String, dynamic>>();
+    expect(soar['launchMethod'], 'car');
+    expect(soar['aerobatic'], isTrue);
+    expect((soar['logbook'] as Map)['aerobatic'], 90);
+    expect(plain.containsKey('launchMethod'), isFalse);
+    expect(plain['aerobatic'], isFalse);
+  });
+
+  test('flights have their tows', () {
+    final tow = FlightWithStats(
+      flight: _flight(1).flight.copyWith(
+        sailplaneTows: const Value(3),
+        bannerTows: const Value(1),
+      ),
+      dataPoints: const [],
+    );
+    final rows = _rows(DataExportService.buildCsv([tow, _flight(2, days: 1)]));
+    final col = DataExportService.csvHeader.indexOf;
+    expect(rows[1][col('Sailplane tows')], '3');
+    expect(rows[1][col('Banner tows')], '1');
+    expect(rows[1][col('Remarks')], '3 sailplane tows. 1 banner tow');
+    expect(rows[2][col('Sailplane tows')], '');
+
+    final flights =
+        (jsonDecode(DataExportService.buildJson([tow, _flight(2, days: 1)]))
+                as Map<String, dynamic>)['flights']
+            as List;
+    final [towed, plain] = flights.cast<Map<String, dynamic>>();
+    expect(towed['sailplaneTows'], 3);
+    expect(towed['bannerTows'], 1);
+    expect(plain.containsKey('sailplaneTows'), isFalse);
   });
 }

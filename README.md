@@ -121,6 +121,7 @@ Some integrations need keys passed with `--dart-define`. Without them, the app s
 | `DROPBOX_APP_KEY`      | Dropbox backups and sync                                         |
 | `GOOGLE_CLIENT_ID`     | Google Drive backups and sync                                    |
 | `ICAO_TYPES_URL`       | ICAO aircraft type list                                          |
+| `SOAR_TYPES_URL`       | Zenith Soar's sailplane and motorglider type list                |
 | `UPDATES_REPO_URL`     | In-app updates (GitHub repository URL)                           |
 | `ANNOUNCEMENTS_URL`    | Announcements (base URL of the site hosting `announcements.txt`) |
 | `PRIVACY_POLICY_URL`   | Privacy policy in the intro (Markdown file URL)                  |

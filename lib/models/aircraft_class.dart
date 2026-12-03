@@ -21,6 +21,7 @@
 // Values are stored by name in the database (textEnum), so value names are
 // part of the schema: don't rename them without a migration.
 
+import '../core/app_info.dart';
 import 'aircraft_type_enums.dart';
 import 'licence.dart' show AircraftCategory;
 
@@ -88,13 +89,39 @@ enum AircraftClass {
   ///
   /// More than one result means the choice depends on something the type
   /// data doesn't say: an amphibian is "land" or "sea" depending on where it
-  /// is operated, a motor glider is a TMG only if its engine and propeller
-  /// don't retract.
+  /// is operated.
+  ///
+  /// Outside Soar a motorglider description is GLIM (retractable engine or
+  /// propeller), so a powered sailplane: TMGs are single piston landplanes in
+  /// ICAO Doc 8643.
+  ///
+  /// In Soar ([isSoarFlavor]) only sailplanes and TMGs may be flown. Soar's
+  /// type list calls TMGs motorgliders too, so a motorglider is a powered
+  /// sailplane or a TMG; a landplane (an ICAO or custom type) is only a TMG
+  /// candidate when it has a single piston or electric engine.
   static List<AircraftClass> candidatesFor({
     required AircraftDescription description,
     required int engineCount,
     required EngineType engineType,
+    bool soar = isSoarFlavor,
   }) {
+    if (soar) {
+      switch (description) {
+        case AircraftDescription.glider:
+        case AircraftDescription.sailplane:
+          return const [sailplane];
+        case AircraftDescription.motorglider:
+          return const [sailplane, tmg];
+        case AircraftDescription.landplane:
+          return engineCount == 1 &&
+                  (engineType == EngineType.piston ||
+                      engineType == EngineType.electric)
+              ? const [tmg]
+              : const [];
+        default:
+          return const [];
+      }
+    }
     switch (description) {
       case AircraftDescription.landplane:
         return _aeroplane(engineCount, engineType, land: true, sea: false);
@@ -110,7 +137,9 @@ enum AircraftClass {
       case AircraftDescription.sailplane:
         return const [sailplane];
       case AircraftDescription.motorglider:
-        return const [tmg, sailplane];
+        // A motorglider (retractable engine or folding/retractable
+        // propeller) is a powered sailplane, never a TMG.
+        return const [sailplane];
       case AircraftDescription.balloon:
         return const [balloon];
       case AircraftDescription.gyrocopter:
@@ -134,11 +163,13 @@ enum AircraftClass {
     required AircraftDescription description,
     required int engineCount,
     required EngineType engineType,
+    bool soar = isSoarFlavor,
   }) {
     final candidates = candidatesFor(
       description: description,
       engineCount: engineCount,
       engineType: engineType,
+      soar: soar,
     );
     return candidates.length == 1 ? candidates.single : null;
   }

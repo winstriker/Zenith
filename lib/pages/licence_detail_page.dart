@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_info.dart';
 import '../core/app_page_route.dart';
 import '../core/fab_hero_tags.dart';
 import '../models/currency.dart';
@@ -67,9 +68,15 @@ class _LicenceDetailView extends ConsumerWidget {
     final validity = {
       for (final item in items)
         // A mountain rating doesn't expire: its card shows whether its
-        // privileges can be used (FCL.815(d)).
+        // privileges can be used (FCL.815(d)). So do the Part-SFCL
+        // privileges and FI(S) certificate (currency_sfcl.dart).
         if ((item.kind == CurrencyKind.validity ||
-                item.key.startsWith('mountain:')) &&
+                const [
+                  'mountain:',
+                  'spl:',
+                  'cloud:',
+                  'fis:',
+                ].any(item.key.startsWith)) &&
             item.ratingId != null)
           item.ratingId!: item,
     };
@@ -77,7 +84,10 @@ class _LicenceDetailView extends ConsumerWidget {
       for (final item in items)
         if (item.kind == CurrencyKind.recency &&
             item.licenceId == l.id &&
-            (item.key.startsWith('lapl:') || item.key.startsWith('gpl')))
+            (isSoarFlavor
+                    ? const ['spl', 'launch:', 'passengers:', 'night:']
+                    : const ['lapl:', 'gpl'])
+                .any(item.key.startsWith))
           item,
     ];
 
@@ -167,9 +177,15 @@ class _LicenceDetailView extends ConsumerWidget {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 24),
                       child: Text(
-                        'Add the class and type ratings, IR, instructor '
-                        'certificates and language proficiency written on '
-                        'this licence.',
+                        isSoarFlavor
+                            ? 'Add the sailplane or TMG privileges, additional '
+                                  'privileges and ratings, and FI(S) or FE(S) '
+                                  'certificates of this licence. Without '
+                                  'privileges entered, it is taken to be for '
+                                  'sailplanes.'
+                            : 'Add the class and type ratings, IR, instructor '
+                                  'certificates and language proficiency '
+                                  'written on this licence.',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: cs.onSurfaceVariant,
@@ -250,7 +266,7 @@ class _RatingCard extends StatelessWidget {
           rating.kind != RatingKind.classRating &&
           rating.kind != RatingKind.night &&
           rating.kind != RatingKind.mountain)
-        rating.kind.label,
+        rating.kind.labelFor(),
       if (rating.kind == RatingKind.classRating)
         rating.aircraftClass?.description,
       if (rating.lastCheckDate case final d?)

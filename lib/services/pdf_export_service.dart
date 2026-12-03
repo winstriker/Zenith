@@ -9,6 +9,7 @@ import 'package:flutter_native_html_to_pdf/flutter_native_html_to_pdf.dart';
 import 'package:intl/intl.dart';
 import 'package:logging/logging.dart';
 
+import '../core/app_info.dart';
 import '../models/logbook_entry.dart';
 import '../providers/user_provider.dart';
 import 'database.dart';
@@ -35,6 +36,16 @@ class _Totals {
   Duration instructor = Duration.zero;
   Duration fstd = Duration.zero;
 
+  /// Soar: launches per method ('AT', 'WL', 'SL', 'BL'), and the Soar-only
+  /// time columns.
+  int at = 0;
+  int wl = 0;
+  int sl = 0;
+  int bl = 0;
+  Duration aerobatic = Duration.zero;
+  Duration examiner = Duration.zero;
+  Duration tmg = Duration.zero;
+
   /// What was logged before the app, carried forward into the first page.
   /// Without a PICUS column, PICUS time is PIC time (AMC1 FCL.050(h)).
   static _Totals previous(PreviousTotals p, {required bool picusColumn}) =>
@@ -54,7 +65,14 @@ class _Totals {
         ..coPilot = p.time(LogbookTimeField.coPilot)
         ..dual = p.time(LogbookTimeField.dual)
         ..instructor = p.time(LogbookTimeField.instructor)
-        ..fstd = p.time(LogbookTimeField.fstd);
+        ..fstd = p.time(LogbookTimeField.fstd)
+        ..at = p.launchesOf('AT')
+        ..wl = p.launchesOf('WL')
+        ..sl = p.launchesOf('SL')
+        ..bl = p.launchesOf('BL')
+        ..aerobatic = p.time(LogbookTimeField.aerobatic)
+        ..examiner = p.time(LogbookTimeField.examiner)
+        ..tmg = p.time(LogbookTimeField.tmg);
 
   _Totals operator +(_Totals other) {
     return _Totals()
@@ -71,7 +89,14 @@ class _Totals {
       ..coPilot = coPilot + other.coPilot
       ..dual = dual + other.dual
       ..instructor = instructor + other.instructor
-      ..fstd = fstd + other.fstd;
+      ..fstd = fstd + other.fstd
+      ..at = at + other.at
+      ..wl = wl + other.wl
+      ..sl = sl + other.sl
+      ..bl = bl + other.bl
+      ..aerobatic = aerobatic + other.aerobatic
+      ..examiner = examiner + other.examiner
+      ..tmg = tmg + other.tmg;
   }
 }
 
@@ -102,7 +127,8 @@ class PdfExportService {
   /// flight id. [pilotSignature] signs every page. [previousTotals] are
   /// carried forward into the first page. [pilotName], [address] and
   /// [licences] (one line per licence: kind and number) are the holder's
-  /// personal details on the cover (AMC1 FCL.050(a)(1)).
+  /// personal details on the cover (AMC1 FCL.050(a)(1)). [soar] prints the
+  /// sailplane logbook of AMC1 SFCL.050 instead of the Part-FCL one.
   static Future<File> generateLogbook(
     List<FlightWithStats> flights, {
     Map<int, List<CrewMember>> crewByFlight = const {},
@@ -114,10 +140,12 @@ class PdfExportService {
     String? address,
     List<String> licences = const [],
     bool picusColumn = false,
+    bool soar = isSoarFlavor,
   }) async {
     final html = buildLogbookHtml(
       flights,
       picusColumn: picusColumn,
+      soar: soar,
       crewByFlight: crewByFlight,
       signatures: signatures,
       pilotSignature: pilotSignature,
@@ -182,6 +210,21 @@ class PdfExportService {
     5, 4, 3.5, 4, 3.5, 6.5, 4.5, 4, 4, 5, 4, 5.5, //
     3, 3, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 4.5, 2.5, 8.5,
   ];
+
+  /// Widths of the 22 columns of the Soar logbook (AMC1 SFCL.050(a)), in %
+  /// of the table: date to PIC name, launches (counts), operational
+  /// conditions, pilot function and TMG time, remarks.
+  static const _soarColumnWidths = <double>[
+    4.5, 4.5, 3.5, 4.5, 3.5, 7, 4.5, 4.5, 6.5, //
+    2.5, 2.5, 2.5, 2.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 19,
+  ];
+
+  /// Under each page of the Soar logbook, as on the paper one.
+  static const _soarLegend =
+      'AT = Aerotow, WL = Winch or car launch, SL = Self-launch, '
+      'BL = Bungee launch, AE = Aerobatic, NI = Night flying, '
+      'CL = Cloud flying, FI = Flight instructor, FE = Flight examiner, '
+      'TMG = Touring motor glider.';
 
   /// Airports described under a page's table, at most: the room left there.
   // shortcut: counts notes, not their lines; a long custom note may wrap
@@ -260,14 +303,21 @@ class PdfExportService {
 
   /// Column 4, aircraft "make, model, variant" (AMC1 FCL.050(a)(2)(iv)):
   /// the ICAO type designator, or the pilot's own type and subtitle line
-  /// for the aircraft.
+  /// for the aircraft. In Soar the designators GLID/GLIM are generic, so
+  /// without a pilot override the ICAO model name goes in instead.
   static ({String html, double heightMm}) _aircraftTypeCell(
     AircraftWithStats? aircraft,
-    double widthPct,
-  ) {
+    double widthPct, {
+    bool soar = false,
+  }) {
     if (aircraft == null) return (html: '<td></td>', heightMm: 0);
     final width = _textWidthMm(widthPct);
-    final type = LogbookTextFit.fit(aircraft.logbookTypeLine, widthMm: width);
+    final type = LogbookTextFit.fit(
+      soar && (aircraft.logbookType?.trim() ?? '').isEmpty
+          ? aircraft.modelFullName
+          : aircraft.logbookTypeLine,
+      widthMm: width,
+    );
     final subtitleText = aircraft.logbookSubtitleLine;
     final subtitle = subtitleText == null
         ? null
@@ -285,11 +335,13 @@ class PdfExportService {
     );
   }
 
-  /// The first page: the holder's personal details (AMC1 FCL.050(a)(1)).
+  /// The first page: the holder's personal details (AMC1 FCL.050(a)(1),
+  /// AMC1 SFCL.050(a)(1)).
   static String _coverPage({
     required String? name,
     required String? address,
     required List<String> licences,
+    required bool soar,
   }) {
     String field(String label, String? value) {
       final text = value?.trim() ?? '';
@@ -304,13 +356,24 @@ class PdfExportService {
         '${field("Holder's name(s)", name)}'
         '${field("Holder's licence number", licences.join('\n'))}'
         '${field("Holder's address", address)}'
-        '<p class="cover-note">Electronic record kept in accordance with '
-        'FCL.050 and AMC1 FCL.050 of Regulation (EU) No 1178/2011. All '
-        'dates and times are UTC. Flight time is recorded from the moment '
-        'the aircraft first moves to take off until it finally comes to rest '
-        '(for helicopters, from rotor start until the rotor blades stop).</p>'
+        '<p class="cover-note">${soar ? _soarCoverNote : _coverNote}</p>'
         '</div>';
   }
+
+  static const _coverNote =
+      'Electronic record kept in accordance with FCL.050 and AMC1 FCL.050 '
+      'of Regulation (EU) No 1178/2011. All dates and times are UTC. Flight '
+      'time is recorded from the moment the aircraft first moves to take '
+      'off until it finally comes to rest (for helicopters, from rotor start '
+      'until the rotor blades stop).';
+
+  static const _soarCoverNote =
+      'Electronic record kept in accordance with SFCL.050 and AMC1 SFCL.050 '
+      'of Regulation (EU) 2018/1976. All dates and times are UTC. Flight '
+      'time is recorded from the moment the sailplane commences the ground '
+      'run in the process of taking off until it finally comes to rest at '
+      'the end of the flight. Every landing counts as one launch of the '
+      "flight's launching method.";
 
   static String _fmtInt(int n) => n > 0 ? '$n' : '';
 
@@ -343,7 +406,8 @@ class PdfExportService {
   );
 
   /// The cells of [flight]'s logbook line, and the height it needs.
-  /// [widths] has a PICUS column when [picusColumn].
+  /// [widths] has a PICUS column when [picusColumn], and the Soar columns
+  /// when [soar].
   static _Line _line(
     FlightWithStats f,
     LogbookEntry entry,
@@ -351,10 +415,13 @@ class PdfExportService {
     String Function(DateTime) date,
     String Function(DateTime) time, {
     required bool picusColumn,
+    required bool soar,
     required List<double> widths,
   }) {
     String duration(LogbookTimeField field) => _fmtDur(entry.time(field));
-    final picus = picusColumn && f.flight.pilotRole == CrewRole.picus.name;
+    // Soar has no PICUS column: its time stays PIC time.
+    final picus =
+        !soar && picusColumn && f.flight.pilotRole == CrewRole.picus.name;
     // Past the PICUS column, when there is one, columns move one along.
     final shift = picusColumn ? 1 : 0;
     final notes = <int, String>{
@@ -367,11 +434,14 @@ class PdfExportService {
     final fitted = [
       _fittedCell(f.departure?.logbookPlace ?? '', widths[1]),
       _fittedCell(f.arrival?.logbookPlace ?? '', widths[3]),
-      _aircraftTypeCell(f.aircraftWithStats, widths[5]),
+      _aircraftTypeCell(f.aircraftWithStats, widths[5], soar: soar),
       _fittedCell(f.aircraftWithStats?.tailNumber ?? '', widths[6]),
-      _fittedCell(entry.picName, widths[11]),
-      _fittedCell(f.simulator?.logbookType ?? '', widths[20 + shift]),
-      _remarksCell(entry.remarks, signature, widths[22 + shift]),
+      _fittedCell(entry.picName, widths[soar ? 8 : 11]),
+      // No simulator sessions in Soar.
+      soar
+          ? (html: '', heightMm: 0.0)
+          : _fittedCell(f.simulator?.logbookType ?? '', widths[20 + shift]),
+      _remarksCell(entry.remarks, signature, widths.last),
     ];
     final [dep, arr, type, registration, picName, fstdType, remarks] = fitted;
     final cells = StringBuffer()
@@ -383,28 +453,50 @@ class PdfExportService {
         '<td>${flown(() => f.flight.arrivalTime != null ? time(f.flight.arrivalTime!) : '')}</td>',
       )
       ..write(type.html)
-      ..write(registration.html)
-      ..write('<td>${duration(LogbookTimeField.singlePilotSe)}</td>')
-      ..write('<td>${duration(LogbookTimeField.singlePilotMe)}</td>')
-      ..write('<td>${duration(LogbookTimeField.multiPilot)}</td>')
-      ..write('<td>${duration(LogbookTimeField.total)}</td>')
-      ..write(picName.html)
-      ..write('<td>${_fmtInt(entry.dayLandings)}</td>')
-      ..write('<td>${_fmtInt(entry.nightLandings)}</td>')
-      ..write('<td>${duration(LogbookTimeField.night)}</td>')
-      ..write('<td>${duration(LogbookTimeField.ifr)}</td>')
-      ..write('<td>${picus ? '' : duration(LogbookTimeField.pic)}</td>')
-      ..write(
-        picusColumn
-            ? '<td>${picus ? duration(LogbookTimeField.pic) : ''}</td>'
-            : '',
-      )
-      ..write('<td>${duration(LogbookTimeField.coPilot)}</td>')
-      ..write('<td>${duration(LogbookTimeField.dual)}</td>')
-      ..write('<td>${duration(LogbookTimeField.instructor)}</td>')
-      ..write(fstdType.html)
-      ..write('<td>${duration(LogbookTimeField.fstd)}</td>')
-      ..write(remarks.html);
+      ..write(registration.html);
+    if (soar) {
+      // AMC1 SFCL.050(a): date, places, times, sailplane, total time, PIC,
+      // launching method, operational conditions, pilot function time.
+      cells
+        ..write('<td>${duration(LogbookTimeField.total)}</td>')
+        ..write(picName.html)
+        ..write('<td>${_fmtInt(entry.launches['AT'] ?? 0)}</td>')
+        ..write('<td>${_fmtInt(entry.launches['WL'] ?? 0)}</td>')
+        ..write('<td>${_fmtInt(entry.launches['SL'] ?? 0)}</td>')
+        ..write('<td>${_fmtInt(entry.launches['BL'] ?? 0)}</td>')
+        ..write('<td>${duration(LogbookTimeField.aerobatic)}</td>')
+        ..write('<td>${duration(LogbookTimeField.night)}</td>')
+        ..write('<td>${duration(LogbookTimeField.ifr)}</td>') // cloud flying
+        ..write('<td>${duration(LogbookTimeField.pic)}</td>')
+        ..write('<td>${duration(LogbookTimeField.dual)}</td>')
+        ..write('<td>${duration(LogbookTimeField.instructor)}</td>')
+        ..write('<td>${duration(LogbookTimeField.examiner)}</td>')
+        ..write('<td>${duration(LogbookTimeField.tmg)}</td>')
+        ..write(remarks.html);
+    } else {
+      cells
+        ..write('<td>${duration(LogbookTimeField.singlePilotSe)}</td>')
+        ..write('<td>${duration(LogbookTimeField.singlePilotMe)}</td>')
+        ..write('<td>${duration(LogbookTimeField.multiPilot)}</td>')
+        ..write('<td>${duration(LogbookTimeField.total)}</td>')
+        ..write(picName.html)
+        ..write('<td>${_fmtInt(entry.dayLandings)}</td>')
+        ..write('<td>${_fmtInt(entry.nightLandings)}</td>')
+        ..write('<td>${duration(LogbookTimeField.night)}</td>')
+        ..write('<td>${duration(LogbookTimeField.ifr)}</td>')
+        ..write('<td>${picus ? '' : duration(LogbookTimeField.pic)}</td>')
+        ..write(
+          picusColumn
+              ? '<td>${picus ? duration(LogbookTimeField.pic) : ''}</td>'
+              : '',
+        )
+        ..write('<td>${duration(LogbookTimeField.coPilot)}</td>')
+        ..write('<td>${duration(LogbookTimeField.dual)}</td>')
+        ..write('<td>${duration(LogbookTimeField.instructor)}</td>')
+        ..write(fstdType.html)
+        ..write('<td>${duration(LogbookTimeField.fstd)}</td>')
+        ..write(remarks.html);
+    }
     final text = fitted.fold(0.0, (h, c) => max(h, c.heightMm));
     return (
       entry: entry,
@@ -436,6 +528,13 @@ class PdfExportService {
       t.dual += e.time(LogbookTimeField.dual);
       t.instructor += e.time(LogbookTimeField.instructor);
       t.fstd += e.time(LogbookTimeField.fstd);
+      t.at += e.launches['AT'] ?? 0;
+      t.wl += e.launches['WL'] ?? 0;
+      t.sl += e.launches['SL'] ?? 0;
+      t.bl += e.launches['BL'] ?? 0;
+      t.aerobatic += e.time(LogbookTimeField.aerobatic);
+      t.examiner += e.time(LogbookTimeField.examiner);
+      t.tmg += e.time(LogbookTimeField.tmg);
     }
     return t;
   }
@@ -446,27 +545,46 @@ class PdfExportService {
     _Totals t,
     _RemarksCell remarks, {
     required bool picusColumn,
+    required bool soar,
     String? pilotSignature,
   }) {
     final buf = StringBuffer();
     buf.write('<tr class="row-data">');
     buf.write('<td colspan="7" class="text-right">$label</td>');
-    buf.write('<td>${_fmtDur(t.se)}</td>');
-    buf.write('<td>${_fmtDur(t.me)}</td>');
-    buf.write('<td>${_fmtDur(t.multiPilot)}</td>');
-    buf.write('<td>${_fmtDur(t.total)}</td>');
-    buf.write('<td></td>'); // PIC name
-    buf.write('<td>${_fmtInt(t.dayLandings)}</td>');
-    buf.write('<td>${_fmtInt(t.nightLandings)}</td>');
-    buf.write('<td>${_fmtDur(t.night)}</td>');
-    buf.write('<td>${_fmtDur(t.ifr)}</td>');
-    buf.write('<td>${_fmtDur(t.pic)}</td>');
-    if (picusColumn) buf.write('<td>${_fmtDur(t.picus)}</td>');
-    buf.write('<td>${_fmtDur(t.coPilot)}</td>');
-    buf.write('<td>${_fmtDur(t.dual)}</td>');
-    buf.write('<td>${_fmtDur(t.instructor)}</td>');
-    buf.write('<td></td>'); // FSTD type
-    buf.write('<td>${_fmtDur(t.fstd)}</td>');
+    if (soar) {
+      // AMC1 SFCL.050(a)(2)(vii): the accumulated totals, launches too.
+      buf.write('<td>${_fmtDur(t.total)}</td>');
+      buf.write('<td></td>'); // PIC name
+      buf.write('<td>${_fmtInt(t.at)}</td>');
+      buf.write('<td>${_fmtInt(t.wl)}</td>');
+      buf.write('<td>${_fmtInt(t.sl)}</td>');
+      buf.write('<td>${_fmtInt(t.bl)}</td>');
+      buf.write('<td>${_fmtDur(t.aerobatic)}</td>');
+      buf.write('<td>${_fmtDur(t.night)}</td>');
+      buf.write('<td>${_fmtDur(t.ifr)}</td>'); // cloud flying
+      buf.write('<td>${_fmtDur(t.pic)}</td>');
+      buf.write('<td>${_fmtDur(t.dual)}</td>');
+      buf.write('<td>${_fmtDur(t.instructor)}</td>');
+      buf.write('<td>${_fmtDur(t.examiner)}</td>');
+      buf.write('<td>${_fmtDur(t.tmg)}</td>');
+    } else {
+      buf.write('<td>${_fmtDur(t.se)}</td>');
+      buf.write('<td>${_fmtDur(t.me)}</td>');
+      buf.write('<td>${_fmtDur(t.multiPilot)}</td>');
+      buf.write('<td>${_fmtDur(t.total)}</td>');
+      buf.write('<td></td>'); // PIC name
+      buf.write('<td>${_fmtInt(t.dayLandings)}</td>');
+      buf.write('<td>${_fmtInt(t.nightLandings)}</td>');
+      buf.write('<td>${_fmtDur(t.night)}</td>');
+      buf.write('<td>${_fmtDur(t.ifr)}</td>');
+      buf.write('<td>${_fmtDur(t.pic)}</td>');
+      if (picusColumn) buf.write('<td>${_fmtDur(t.picus)}</td>');
+      buf.write('<td>${_fmtDur(t.coPilot)}</td>');
+      buf.write('<td>${_fmtDur(t.dual)}</td>');
+      buf.write('<td>${_fmtDur(t.instructor)}</td>');
+      buf.write('<td></td>'); // FSTD type
+      buf.write('<td>${_fmtDur(t.fstd)}</td>');
+    }
     switch (remarks) {
       case _RemarksCell.certification:
         buf.write(
@@ -488,7 +606,33 @@ class PdfExportService {
     return buf.toString();
   }
 
-  static String _tableHeader({required bool picusColumn}) {
+  static String _tableHeader({required bool picusColumn, required bool soar}) {
+    if (soar) {
+      return '''
+<thead>
+  <tr>
+    <th rowspan="2">DATE<br>(dd/mm/yy)</th>
+    <th colspan="2">DEPARTURE (UTC)</th>
+    <th colspan="2">ARRIVAL (UTC)</th>
+    <th rowspan="2">MODEL</th>
+    <th rowspan="2">REGIS-<br>TRATION</th>
+    <th rowspan="2">TOTAL TIME<br>OF FLIGHT</th>
+    <th rowspan="2">NAME OF PIC</th>
+    <th colspan="4">LAUNCHES</th>
+    <th colspan="3">OPERATIONAL CONDITIONS</th>
+    <th colspan="4">PILOT FUNCTION TIME</th>
+    <th rowspan="2">TMG</th>
+    <th rowspan="2">REMARKS AND<br>ENDORSEMENTS</th>
+  </tr>
+  <tr>
+    <th>PLACE</th><th>TIME</th>
+    <th>PLACE</th><th>TIME</th>
+    <th>AT</th><th>WL</th><th>SL</th><th>BL</th>
+    <th>AE</th><th>NI</th><th>CL</th>
+    <th>PIC</th><th>DUAL</th><th>FI</th><th>FE</th>
+  </tr>
+</thead>''';
+    }
     final functions = picusColumn ? 5 : 4;
     return '''
 <thead>
@@ -547,8 +691,11 @@ class PdfExportService {
     String? address,
     List<String> licences = const [],
     bool picusColumn = false,
+    bool soar = isSoarFlavor,
   }) {
-    final widths = picusColumn ? _picusColumnWidths : _columnWidths;
+    final widths = soar
+        ? _soarColumnWidths
+        : (picusColumn ? _picusColumnWidths : _columnWidths);
     // Encoded once: the same picture signs every page.
     final pilotSignatureUri = pilotSignature == null
         ? null
@@ -575,6 +722,7 @@ class PdfExportService {
             f,
             crew: crewByFlight[f.flight.id] ?? const [],
             selfPicName: selfPicName,
+            soar: soar,
           ),
         ),
     ];
@@ -587,6 +735,7 @@ class PdfExportService {
           date,
           time,
           picusColumn: picusColumn,
+          soar: soar,
           widths: widths,
         ),
     ];
@@ -727,6 +876,10 @@ class PdfExportService {
     line-height: 1.25;
   }
   td.type { text-align: center; }
+  .soar-legend {
+    margin-top: 1.5mm;
+    font-size: 6pt;
+  }
   .cover {
     padding: 30mm 25mm 0 25mm;
     font-size: 11pt;
@@ -759,10 +912,19 @@ class PdfExportService {
 ''');
 
     buf.write(
-      _coverPage(name: pilotName, address: address, licences: licences),
+      _coverPage(
+        name: pilotName,
+        address: address,
+        licences: licences,
+        soar: soar,
+      ),
     );
 
-    var prevTotals = _Totals.previous(previousTotals, picusColumn: picusColumn);
+    // Soar has no PICUS column: carried-forward PICUS time stays PIC time.
+    var prevTotals = _Totals.previous(
+      previousTotals,
+      picusColumn: picusColumn && !soar,
+    );
 
     for (int pageIdx = 0; pageIdx < pages.length; pageIdx++) {
       final pageFlights = pages[pageIdx];
@@ -782,7 +944,7 @@ class PdfExportService {
         buf.write('<col style="width:$width%">');
       }
       buf.write('</colgroup>');
-      buf.write(_tableHeader(picusColumn: picusColumn));
+      buf.write(_tableHeader(picusColumn: picusColumn, soar: soar));
       buf.write('<tbody>');
 
       for (int i = 0; i < pageFlights.length + emptyLines; i++) {
@@ -805,6 +967,7 @@ class PdfExportService {
           pageTotals,
           _RemarksCell.certification,
           picusColumn: picusColumn,
+          soar: soar,
         ),
       );
       buf.write(
@@ -813,6 +976,7 @@ class PdfExportService {
           prevTotals,
           _RemarksCell.signature,
           picusColumn: picusColumn,
+          soar: soar,
           pilotSignature: pilotSignatureUri,
         ),
       );
@@ -822,6 +986,7 @@ class PdfExportService {
           grandTotals,
           _RemarksCell.coveredBySignature,
           picusColumn: picusColumn,
+          soar: soar,
         ),
       );
 
@@ -833,6 +998,11 @@ class PdfExportService {
           buf.write('<div>${_escape(note)}</div>');
         }
         buf.write('</div>');
+      }
+      // The legend under every page, as on paper. The Soar header has one
+      // row less than the FCL one: that room holds it.
+      if (soar) {
+        buf.write('<div class="soar-legend">${_escape(_soarLegend)}</div>');
       }
       buf.write('</div>');
 

@@ -6268,6 +6268,66 @@ class $FlightsTable extends Flights with TableInfo<$FlightsTable, Flight> {
     requiredDuringInsert: false,
   );
   @override
+  late final GeneratedColumnWithTypeConverter<LaunchMethod?, String>
+  launchMethod = GeneratedColumn<String>(
+    'launch_method',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  ).withConverter<LaunchMethod?>($FlightsTable.$converterlaunchMethodn);
+  static const VerificationMeta _aerobaticMeta = const VerificationMeta(
+    'aerobatic',
+  );
+  @override
+  late final GeneratedColumn<bool> aerobatic = GeneratedColumn<bool>(
+    'aerobatic',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("aerobatic" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _sailplaneTowsMeta = const VerificationMeta(
+    'sailplaneTows',
+  );
+  @override
+  late final GeneratedColumn<int> sailplaneTows = GeneratedColumn<int>(
+    'sailplane_tows',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _bannerTowsMeta = const VerificationMeta(
+    'bannerTows',
+  );
+  @override
+  late final GeneratedColumn<int> bannerTows = GeneratedColumn<int>(
+    'banner_tows',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _revalidationFlightMeta =
+      const VerificationMeta('revalidationFlight');
+  @override
+  late final GeneratedColumn<bool> revalidationFlight = GeneratedColumn<bool>(
+    'revalidation_flight',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("revalidation_flight" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
   List<GeneratedColumn> get $columns => [
     id,
     syncId,
@@ -6294,6 +6354,11 @@ class $FlightsTable extends Flights with TableInfo<$FlightsTable, Flight> {
     trackSource,
     proficiencyCheck,
     signatureFile,
+    launchMethod,
+    aerobatic,
+    sailplaneTows,
+    bannerTows,
+    revalidationFlight,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -6502,6 +6567,36 @@ class $FlightsTable extends Flights with TableInfo<$FlightsTable, Flight> {
         ),
       );
     }
+    if (data.containsKey('aerobatic')) {
+      context.handle(
+        _aerobaticMeta,
+        aerobatic.isAcceptableOrUnknown(data['aerobatic']!, _aerobaticMeta),
+      );
+    }
+    if (data.containsKey('sailplane_tows')) {
+      context.handle(
+        _sailplaneTowsMeta,
+        sailplaneTows.isAcceptableOrUnknown(
+          data['sailplane_tows']!,
+          _sailplaneTowsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('banner_tows')) {
+      context.handle(
+        _bannerTowsMeta,
+        bannerTows.isAcceptableOrUnknown(data['banner_tows']!, _bannerTowsMeta),
+      );
+    }
+    if (data.containsKey('revalidation_flight')) {
+      context.handle(
+        _revalidationFlightMeta,
+        revalidationFlight.isAcceptableOrUnknown(
+          data['revalidation_flight']!,
+          _revalidationFlightMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -6613,6 +6708,28 @@ class $FlightsTable extends Flights with TableInfo<$FlightsTable, Flight> {
         DriftSqlType.string,
         data['${effectivePrefix}signature_file'],
       ),
+      launchMethod: $FlightsTable.$converterlaunchMethodn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}launch_method'],
+        ),
+      ),
+      aerobatic: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}aerobatic'],
+      )!,
+      sailplaneTows: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sailplane_tows'],
+      ),
+      bannerTows: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}banner_tows'],
+      ),
+      revalidationFlight: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}revalidation_flight'],
+      )!,
     );
   }
 
@@ -6625,6 +6742,14 @@ class $FlightsTable extends Flights with TableInfo<$FlightsTable, Flight> {
       LogbookOverrides.converter;
   static TypeConverter<LogbookOverrides?, String?> $converterlogbookOverridesn =
       NullAwareTypeConverter.wrap($converterlogbookOverrides);
+  static JsonTypeConverter2<LaunchMethod, String, String>
+  $converterlaunchMethod = const EnumNameConverter<LaunchMethod>(
+    LaunchMethod.values,
+  );
+  static JsonTypeConverter2<LaunchMethod?, String?, String?>
+  $converterlaunchMethodn = JsonTypeConverter2.asNullable(
+    $converterlaunchMethod,
+  );
 }
 
 class Flight extends DataClass implements Insertable<Flight> {
@@ -6688,6 +6813,26 @@ class Flight extends DataClass implements Insertable<Flight> {
   /// inside the app's signature folder, laid over the remarks in the
   /// exported logbook.
   final String? signatureFile;
+
+  /// Zenith Soar: how the sailplane was launched (AMC1 SFCL.050(a)(2)(vi)).
+  /// Every landing of the entry counts as a launch of this method. Null when
+  /// not known, and for powered aircraft.
+  final LaunchMethod? launchMethod;
+
+  /// Zenith Soar: whether the flight was aerobatic, an operational condition
+  /// of the logbook (AMC1 SFCL.050(a)(2)(ix)).
+  final bool aerobatic;
+
+  /// How many sailplanes and banners were towed: what keeps a towing rating
+  /// usable (SFCL.205(f), FCL.805). Null when none.
+  final int? sailplaneTows;
+  final int? bannerTows;
+
+  /// Zenith: a dual flight that is part of an SEP/TMG class rating or
+  /// single-engine helicopter type rating revalidation, or of an LAPL
+  /// holder's recency: the instructor signs it in the remarks
+  /// (AMC1 FCL.050(i)(10)(iv)).
+  final bool revalidationFlight;
   const Flight({
     required this.id,
     required this.syncId,
@@ -6714,6 +6859,11 @@ class Flight extends DataClass implements Insertable<Flight> {
     this.trackSource,
     required this.proficiencyCheck,
     this.signatureFile,
+    this.launchMethod,
+    required this.aerobatic,
+    this.sailplaneTows,
+    this.bannerTows,
+    required this.revalidationFlight,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -6783,6 +6933,19 @@ class Flight extends DataClass implements Insertable<Flight> {
     if (!nullToAbsent || signatureFile != null) {
       map['signature_file'] = Variable<String>(signatureFile);
     }
+    if (!nullToAbsent || launchMethod != null) {
+      map['launch_method'] = Variable<String>(
+        $FlightsTable.$converterlaunchMethodn.toSql(launchMethod),
+      );
+    }
+    map['aerobatic'] = Variable<bool>(aerobatic);
+    if (!nullToAbsent || sailplaneTows != null) {
+      map['sailplane_tows'] = Variable<int>(sailplaneTows);
+    }
+    if (!nullToAbsent || bannerTows != null) {
+      map['banner_tows'] = Variable<int>(bannerTows);
+    }
+    map['revalidation_flight'] = Variable<bool>(revalidationFlight);
     return map;
   }
 
@@ -6851,6 +7014,17 @@ class Flight extends DataClass implements Insertable<Flight> {
       signatureFile: signatureFile == null && nullToAbsent
           ? const Value.absent()
           : Value(signatureFile),
+      launchMethod: launchMethod == null && nullToAbsent
+          ? const Value.absent()
+          : Value(launchMethod),
+      aerobatic: Value(aerobatic),
+      sailplaneTows: sailplaneTows == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sailplaneTows),
+      bannerTows: bannerTows == null && nullToAbsent
+          ? const Value.absent()
+          : Value(bannerTows),
+      revalidationFlight: Value(revalidationFlight),
     );
   }
 
@@ -6891,6 +7065,13 @@ class Flight extends DataClass implements Insertable<Flight> {
       trackSource: serializer.fromJson<String?>(json['trackSource']),
       proficiencyCheck: serializer.fromJson<bool>(json['proficiencyCheck']),
       signatureFile: serializer.fromJson<String?>(json['signatureFile']),
+      launchMethod: $FlightsTable.$converterlaunchMethodn.fromJson(
+        serializer.fromJson<String?>(json['launchMethod']),
+      ),
+      aerobatic: serializer.fromJson<bool>(json['aerobatic']),
+      sailplaneTows: serializer.fromJson<int?>(json['sailplaneTows']),
+      bannerTows: serializer.fromJson<int?>(json['bannerTows']),
+      revalidationFlight: serializer.fromJson<bool>(json['revalidationFlight']),
     );
   }
   @override
@@ -6926,6 +7107,13 @@ class Flight extends DataClass implements Insertable<Flight> {
       'trackSource': serializer.toJson<String?>(trackSource),
       'proficiencyCheck': serializer.toJson<bool>(proficiencyCheck),
       'signatureFile': serializer.toJson<String?>(signatureFile),
+      'launchMethod': serializer.toJson<String?>(
+        $FlightsTable.$converterlaunchMethodn.toJson(launchMethod),
+      ),
+      'aerobatic': serializer.toJson<bool>(aerobatic),
+      'sailplaneTows': serializer.toJson<int?>(sailplaneTows),
+      'bannerTows': serializer.toJson<int?>(bannerTows),
+      'revalidationFlight': serializer.toJson<bool>(revalidationFlight),
     };
   }
 
@@ -6955,6 +7143,11 @@ class Flight extends DataClass implements Insertable<Flight> {
     Value<String?> trackSource = const Value.absent(),
     bool? proficiencyCheck,
     Value<String?> signatureFile = const Value.absent(),
+    Value<LaunchMethod?> launchMethod = const Value.absent(),
+    bool? aerobatic,
+    Value<int?> sailplaneTows = const Value.absent(),
+    Value<int?> bannerTows = const Value.absent(),
+    bool? revalidationFlight,
   }) => Flight(
     id: id ?? this.id,
     syncId: syncId ?? this.syncId,
@@ -6995,6 +7188,13 @@ class Flight extends DataClass implements Insertable<Flight> {
     signatureFile: signatureFile.present
         ? signatureFile.value
         : this.signatureFile,
+    launchMethod: launchMethod.present ? launchMethod.value : this.launchMethod,
+    aerobatic: aerobatic ?? this.aerobatic,
+    sailplaneTows: sailplaneTows.present
+        ? sailplaneTows.value
+        : this.sailplaneTows,
+    bannerTows: bannerTows.present ? bannerTows.value : this.bannerTows,
+    revalidationFlight: revalidationFlight ?? this.revalidationFlight,
   );
   Flight copyWithCompanion(FlightsCompanion data) {
     return Flight(
@@ -7059,6 +7259,19 @@ class Flight extends DataClass implements Insertable<Flight> {
       signatureFile: data.signatureFile.present
           ? data.signatureFile.value
           : this.signatureFile,
+      launchMethod: data.launchMethod.present
+          ? data.launchMethod.value
+          : this.launchMethod,
+      aerobatic: data.aerobatic.present ? data.aerobatic.value : this.aerobatic,
+      sailplaneTows: data.sailplaneTows.present
+          ? data.sailplaneTows.value
+          : this.sailplaneTows,
+      bannerTows: data.bannerTows.present
+          ? data.bannerTows.value
+          : this.bannerTows,
+      revalidationFlight: data.revalidationFlight.present
+          ? data.revalidationFlight.value
+          : this.revalidationFlight,
     );
   }
 
@@ -7089,7 +7302,12 @@ class Flight extends DataClass implements Insertable<Flight> {
           ..write('logbookOverrides: $logbookOverrides, ')
           ..write('trackSource: $trackSource, ')
           ..write('proficiencyCheck: $proficiencyCheck, ')
-          ..write('signatureFile: $signatureFile')
+          ..write('signatureFile: $signatureFile, ')
+          ..write('launchMethod: $launchMethod, ')
+          ..write('aerobatic: $aerobatic, ')
+          ..write('sailplaneTows: $sailplaneTows, ')
+          ..write('bannerTows: $bannerTows, ')
+          ..write('revalidationFlight: $revalidationFlight')
           ..write(')'))
         .toString();
   }
@@ -7121,6 +7339,11 @@ class Flight extends DataClass implements Insertable<Flight> {
     trackSource,
     proficiencyCheck,
     signatureFile,
+    launchMethod,
+    aerobatic,
+    sailplaneTows,
+    bannerTows,
+    revalidationFlight,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -7150,7 +7373,12 @@ class Flight extends DataClass implements Insertable<Flight> {
           other.logbookOverrides == this.logbookOverrides &&
           other.trackSource == this.trackSource &&
           other.proficiencyCheck == this.proficiencyCheck &&
-          other.signatureFile == this.signatureFile);
+          other.signatureFile == this.signatureFile &&
+          other.launchMethod == this.launchMethod &&
+          other.aerobatic == this.aerobatic &&
+          other.sailplaneTows == this.sailplaneTows &&
+          other.bannerTows == this.bannerTows &&
+          other.revalidationFlight == this.revalidationFlight);
 }
 
 class FlightsCompanion extends UpdateCompanion<Flight> {
@@ -7179,6 +7407,11 @@ class FlightsCompanion extends UpdateCompanion<Flight> {
   final Value<String?> trackSource;
   final Value<bool> proficiencyCheck;
   final Value<String?> signatureFile;
+  final Value<LaunchMethod?> launchMethod;
+  final Value<bool> aerobatic;
+  final Value<int?> sailplaneTows;
+  final Value<int?> bannerTows;
+  final Value<bool> revalidationFlight;
   const FlightsCompanion({
     this.id = const Value.absent(),
     this.syncId = const Value.absent(),
@@ -7205,6 +7438,11 @@ class FlightsCompanion extends UpdateCompanion<Flight> {
     this.trackSource = const Value.absent(),
     this.proficiencyCheck = const Value.absent(),
     this.signatureFile = const Value.absent(),
+    this.launchMethod = const Value.absent(),
+    this.aerobatic = const Value.absent(),
+    this.sailplaneTows = const Value.absent(),
+    this.bannerTows = const Value.absent(),
+    this.revalidationFlight = const Value.absent(),
   });
   FlightsCompanion.insert({
     this.id = const Value.absent(),
@@ -7232,6 +7470,11 @@ class FlightsCompanion extends UpdateCompanion<Flight> {
     this.trackSource = const Value.absent(),
     this.proficiencyCheck = const Value.absent(),
     this.signatureFile = const Value.absent(),
+    this.launchMethod = const Value.absent(),
+    this.aerobatic = const Value.absent(),
+    this.sailplaneTows = const Value.absent(),
+    this.bannerTows = const Value.absent(),
+    this.revalidationFlight = const Value.absent(),
   }) : title = Value(title),
        departureTime = Value(departureTime),
        isRecording = Value(isRecording);
@@ -7261,6 +7504,11 @@ class FlightsCompanion extends UpdateCompanion<Flight> {
     Expression<String>? trackSource,
     Expression<bool>? proficiencyCheck,
     Expression<String>? signatureFile,
+    Expression<String>? launchMethod,
+    Expression<bool>? aerobatic,
+    Expression<int>? sailplaneTows,
+    Expression<int>? bannerTows,
+    Expression<bool>? revalidationFlight,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -7290,6 +7538,11 @@ class FlightsCompanion extends UpdateCompanion<Flight> {
       if (trackSource != null) 'track_source': trackSource,
       if (proficiencyCheck != null) 'proficiency_check': proficiencyCheck,
       if (signatureFile != null) 'signature_file': signatureFile,
+      if (launchMethod != null) 'launch_method': launchMethod,
+      if (aerobatic != null) 'aerobatic': aerobatic,
+      if (sailplaneTows != null) 'sailplane_tows': sailplaneTows,
+      if (bannerTows != null) 'banner_tows': bannerTows,
+      if (revalidationFlight != null) 'revalidation_flight': revalidationFlight,
     });
   }
 
@@ -7319,6 +7572,11 @@ class FlightsCompanion extends UpdateCompanion<Flight> {
     Value<String?>? trackSource,
     Value<bool>? proficiencyCheck,
     Value<String?>? signatureFile,
+    Value<LaunchMethod?>? launchMethod,
+    Value<bool>? aerobatic,
+    Value<int?>? sailplaneTows,
+    Value<int?>? bannerTows,
+    Value<bool>? revalidationFlight,
   }) {
     return FlightsCompanion(
       id: id ?? this.id,
@@ -7347,6 +7605,11 @@ class FlightsCompanion extends UpdateCompanion<Flight> {
       trackSource: trackSource ?? this.trackSource,
       proficiencyCheck: proficiencyCheck ?? this.proficiencyCheck,
       signatureFile: signatureFile ?? this.signatureFile,
+      launchMethod: launchMethod ?? this.launchMethod,
+      aerobatic: aerobatic ?? this.aerobatic,
+      sailplaneTows: sailplaneTows ?? this.sailplaneTows,
+      bannerTows: bannerTows ?? this.bannerTows,
+      revalidationFlight: revalidationFlight ?? this.revalidationFlight,
     );
   }
 
@@ -7434,6 +7697,23 @@ class FlightsCompanion extends UpdateCompanion<Flight> {
     if (signatureFile.present) {
       map['signature_file'] = Variable<String>(signatureFile.value);
     }
+    if (launchMethod.present) {
+      map['launch_method'] = Variable<String>(
+        $FlightsTable.$converterlaunchMethodn.toSql(launchMethod.value),
+      );
+    }
+    if (aerobatic.present) {
+      map['aerobatic'] = Variable<bool>(aerobatic.value);
+    }
+    if (sailplaneTows.present) {
+      map['sailplane_tows'] = Variable<int>(sailplaneTows.value);
+    }
+    if (bannerTows.present) {
+      map['banner_tows'] = Variable<int>(bannerTows.value);
+    }
+    if (revalidationFlight.present) {
+      map['revalidation_flight'] = Variable<bool>(revalidationFlight.value);
+    }
     return map;
   }
 
@@ -7464,7 +7744,12 @@ class FlightsCompanion extends UpdateCompanion<Flight> {
           ..write('logbookOverrides: $logbookOverrides, ')
           ..write('trackSource: $trackSource, ')
           ..write('proficiencyCheck: $proficiencyCheck, ')
-          ..write('signatureFile: $signatureFile')
+          ..write('signatureFile: $signatureFile, ')
+          ..write('launchMethod: $launchMethod, ')
+          ..write('aerobatic: $aerobatic, ')
+          ..write('sailplaneTows: $sailplaneTows, ')
+          ..write('bannerTows: $bannerTows, ')
+          ..write('revalidationFlight: $revalidationFlight')
           ..write(')'))
         .toString();
   }
@@ -9233,6 +9518,15 @@ class $LicenceRatingsTable extends LicenceRatings
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  @override
+  late final GeneratedColumnWithTypeConverter<LaunchMethod?, String>
+  launchMethod = GeneratedColumn<String>(
+    'launch_method',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  ).withConverter<LaunchMethod?>($LicenceRatingsTable.$converterlaunchMethodn);
   static const VerificationMeta _levelMeta = const VerificationMeta('level');
   @override
   late final GeneratedColumn<int> level = GeneratedColumn<int>(
@@ -9307,6 +9601,7 @@ class $LicenceRatingsTable extends LicenceRatings
     kind,
     aircraftClass,
     name,
+    launchMethod,
     level,
     issueDate,
     lastCheckDate,
@@ -9418,6 +9713,12 @@ class $LicenceRatingsTable extends LicenceRatings
         DriftSqlType.string,
         data['${effectivePrefix}name'],
       ),
+      launchMethod: $LicenceRatingsTable.$converterlaunchMethodn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}launch_method'],
+        ),
+      ),
       level: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}level'],
@@ -9460,6 +9761,14 @@ class $LicenceRatingsTable extends LicenceRatings
   $converteraircraftClassn = JsonTypeConverter2.asNullable(
     $converteraircraftClass,
   );
+  static JsonTypeConverter2<LaunchMethod, String, String>
+  $converterlaunchMethod = const EnumNameConverter<LaunchMethod>(
+    LaunchMethod.values,
+  );
+  static JsonTypeConverter2<LaunchMethod?, String?, String?>
+  $converterlaunchMethodn = JsonTypeConverter2.asNullable(
+    $converterlaunchMethod,
+  );
 }
 
 class LicenceRating extends DataClass implements Insertable<LicenceRating> {
@@ -9473,6 +9782,10 @@ class LicenceRating extends DataClass implements Insertable<LicenceRating> {
   /// What the pilot calls it: the type rating endorsement ("A320"), the
   /// instructor certificate ("FI(A)"), the language...
   final String? name;
+
+  /// The launching method, for a [RatingKind.launchMethod] privilege
+  /// (SFCL.155).
+  final LaunchMethod? launchMethod;
 
   /// Language proficiency level (4 to 6).
   final int? level;
@@ -9497,6 +9810,7 @@ class LicenceRating extends DataClass implements Insertable<LicenceRating> {
     required this.kind,
     this.aircraftClass,
     this.name,
+    this.launchMethod,
     this.level,
     this.issueDate,
     this.lastCheckDate,
@@ -9521,6 +9835,11 @@ class LicenceRating extends DataClass implements Insertable<LicenceRating> {
     }
     if (!nullToAbsent || name != null) {
       map['name'] = Variable<String>(name);
+    }
+    if (!nullToAbsent || launchMethod != null) {
+      map['launch_method'] = Variable<String>(
+        $LicenceRatingsTable.$converterlaunchMethodn.toSql(launchMethod),
+      );
     }
     if (!nullToAbsent || level != null) {
       map['level'] = Variable<int>(level);
@@ -9550,6 +9869,9 @@ class LicenceRating extends DataClass implements Insertable<LicenceRating> {
           ? const Value.absent()
           : Value(aircraftClass),
       name: name == null && nullToAbsent ? const Value.absent() : Value(name),
+      launchMethod: launchMethod == null && nullToAbsent
+          ? const Value.absent()
+          : Value(launchMethod),
       level: level == null && nullToAbsent
           ? const Value.absent()
           : Value(level),
@@ -9584,6 +9906,9 @@ class LicenceRating extends DataClass implements Insertable<LicenceRating> {
         serializer.fromJson<String?>(json['aircraftClass']),
       ),
       name: serializer.fromJson<String?>(json['name']),
+      launchMethod: $LicenceRatingsTable.$converterlaunchMethodn.fromJson(
+        serializer.fromJson<String?>(json['launchMethod']),
+      ),
       level: serializer.fromJson<int?>(json['level']),
       issueDate: serializer.fromJson<DateTime?>(json['issueDate']),
       lastCheckDate: serializer.fromJson<DateTime?>(json['lastCheckDate']),
@@ -9605,6 +9930,9 @@ class LicenceRating extends DataClass implements Insertable<LicenceRating> {
         $LicenceRatingsTable.$converteraircraftClassn.toJson(aircraftClass),
       ),
       'name': serializer.toJson<String?>(name),
+      'launchMethod': serializer.toJson<String?>(
+        $LicenceRatingsTable.$converterlaunchMethodn.toJson(launchMethod),
+      ),
       'level': serializer.toJson<int?>(level),
       'issueDate': serializer.toJson<DateTime?>(issueDate),
       'lastCheckDate': serializer.toJson<DateTime?>(lastCheckDate),
@@ -9620,6 +9948,7 @@ class LicenceRating extends DataClass implements Insertable<LicenceRating> {
     RatingKind? kind,
     Value<AircraftClass?> aircraftClass = const Value.absent(),
     Value<String?> name = const Value.absent(),
+    Value<LaunchMethod?> launchMethod = const Value.absent(),
     Value<int?> level = const Value.absent(),
     Value<DateTime?> issueDate = const Value.absent(),
     Value<DateTime?> lastCheckDate = const Value.absent(),
@@ -9634,6 +9963,7 @@ class LicenceRating extends DataClass implements Insertable<LicenceRating> {
         ? aircraftClass.value
         : this.aircraftClass,
     name: name.present ? name.value : this.name,
+    launchMethod: launchMethod.present ? launchMethod.value : this.launchMethod,
     level: level.present ? level.value : this.level,
     issueDate: issueDate.present ? issueDate.value : this.issueDate,
     lastCheckDate: lastCheckDate.present
@@ -9652,6 +9982,9 @@ class LicenceRating extends DataClass implements Insertable<LicenceRating> {
           ? data.aircraftClass.value
           : this.aircraftClass,
       name: data.name.present ? data.name.value : this.name,
+      launchMethod: data.launchMethod.present
+          ? data.launchMethod.value
+          : this.launchMethod,
       level: data.level.present ? data.level.value : this.level,
       issueDate: data.issueDate.present ? data.issueDate.value : this.issueDate,
       lastCheckDate: data.lastCheckDate.present
@@ -9675,6 +10008,7 @@ class LicenceRating extends DataClass implements Insertable<LicenceRating> {
           ..write('kind: $kind, ')
           ..write('aircraftClass: $aircraftClass, ')
           ..write('name: $name, ')
+          ..write('launchMethod: $launchMethod, ')
           ..write('level: $level, ')
           ..write('issueDate: $issueDate, ')
           ..write('lastCheckDate: $lastCheckDate, ')
@@ -9692,6 +10026,7 @@ class LicenceRating extends DataClass implements Insertable<LicenceRating> {
     kind,
     aircraftClass,
     name,
+    launchMethod,
     level,
     issueDate,
     lastCheckDate,
@@ -9708,6 +10043,7 @@ class LicenceRating extends DataClass implements Insertable<LicenceRating> {
           other.kind == this.kind &&
           other.aircraftClass == this.aircraftClass &&
           other.name == this.name &&
+          other.launchMethod == this.launchMethod &&
           other.level == this.level &&
           other.issueDate == this.issueDate &&
           other.lastCheckDate == this.lastCheckDate &&
@@ -9722,6 +10058,7 @@ class LicenceRatingsCompanion extends UpdateCompanion<LicenceRating> {
   final Value<RatingKind> kind;
   final Value<AircraftClass?> aircraftClass;
   final Value<String?> name;
+  final Value<LaunchMethod?> launchMethod;
   final Value<int?> level;
   final Value<DateTime?> issueDate;
   final Value<DateTime?> lastCheckDate;
@@ -9734,6 +10071,7 @@ class LicenceRatingsCompanion extends UpdateCompanion<LicenceRating> {
     this.kind = const Value.absent(),
     this.aircraftClass = const Value.absent(),
     this.name = const Value.absent(),
+    this.launchMethod = const Value.absent(),
     this.level = const Value.absent(),
     this.issueDate = const Value.absent(),
     this.lastCheckDate = const Value.absent(),
@@ -9747,6 +10085,7 @@ class LicenceRatingsCompanion extends UpdateCompanion<LicenceRating> {
     required RatingKind kind,
     this.aircraftClass = const Value.absent(),
     this.name = const Value.absent(),
+    this.launchMethod = const Value.absent(),
     this.level = const Value.absent(),
     this.issueDate = const Value.absent(),
     this.lastCheckDate = const Value.absent(),
@@ -9761,6 +10100,7 @@ class LicenceRatingsCompanion extends UpdateCompanion<LicenceRating> {
     Expression<String>? kind,
     Expression<String>? aircraftClass,
     Expression<String>? name,
+    Expression<String>? launchMethod,
     Expression<int>? level,
     Expression<DateTime>? issueDate,
     Expression<DateTime>? lastCheckDate,
@@ -9774,6 +10114,7 @@ class LicenceRatingsCompanion extends UpdateCompanion<LicenceRating> {
       if (kind != null) 'kind': kind,
       if (aircraftClass != null) 'aircraft_class': aircraftClass,
       if (name != null) 'name': name,
+      if (launchMethod != null) 'launch_method': launchMethod,
       if (level != null) 'level': level,
       if (issueDate != null) 'issue_date': issueDate,
       if (lastCheckDate != null) 'last_check_date': lastCheckDate,
@@ -9789,6 +10130,7 @@ class LicenceRatingsCompanion extends UpdateCompanion<LicenceRating> {
     Value<RatingKind>? kind,
     Value<AircraftClass?>? aircraftClass,
     Value<String?>? name,
+    Value<LaunchMethod?>? launchMethod,
     Value<int?>? level,
     Value<DateTime?>? issueDate,
     Value<DateTime?>? lastCheckDate,
@@ -9802,6 +10144,7 @@ class LicenceRatingsCompanion extends UpdateCompanion<LicenceRating> {
       kind: kind ?? this.kind,
       aircraftClass: aircraftClass ?? this.aircraftClass,
       name: name ?? this.name,
+      launchMethod: launchMethod ?? this.launchMethod,
       level: level ?? this.level,
       issueDate: issueDate ?? this.issueDate,
       lastCheckDate: lastCheckDate ?? this.lastCheckDate,
@@ -9835,6 +10178,11 @@ class LicenceRatingsCompanion extends UpdateCompanion<LicenceRating> {
     if (name.present) {
       map['name'] = Variable<String>(name.value);
     }
+    if (launchMethod.present) {
+      map['launch_method'] = Variable<String>(
+        $LicenceRatingsTable.$converterlaunchMethodn.toSql(launchMethod.value),
+      );
+    }
     if (level.present) {
       map['level'] = Variable<int>(level.value);
     }
@@ -9864,6 +10212,7 @@ class LicenceRatingsCompanion extends UpdateCompanion<LicenceRating> {
           ..write('kind: $kind, ')
           ..write('aircraftClass: $aircraftClass, ')
           ..write('name: $name, ')
+          ..write('launchMethod: $launchMethod, ')
           ..write('level: $level, ')
           ..write('issueDate: $issueDate, ')
           ..write('lastCheckDate: $lastCheckDate, ')
@@ -16724,6 +17073,11 @@ typedef $$FlightsTableCreateCompanionBuilder =
       Value<String?> trackSource,
       Value<bool> proficiencyCheck,
       Value<String?> signatureFile,
+      Value<LaunchMethod?> launchMethod,
+      Value<bool> aerobatic,
+      Value<int?> sailplaneTows,
+      Value<int?> bannerTows,
+      Value<bool> revalidationFlight,
     });
 typedef $$FlightsTableUpdateCompanionBuilder =
     FlightsCompanion Function({
@@ -16752,6 +17106,11 @@ typedef $$FlightsTableUpdateCompanionBuilder =
       Value<String?> trackSource,
       Value<bool> proficiencyCheck,
       Value<String?> signatureFile,
+      Value<LaunchMethod?> launchMethod,
+      Value<bool> aerobatic,
+      Value<int?> sailplaneTows,
+      Value<int?> bannerTows,
+      Value<bool> revalidationFlight,
     });
 
 final class $$FlightsTableReferences
@@ -16978,6 +17337,32 @@ class $$FlightsTableFilterComposer
 
   ColumnFilters<String> get signatureFile => $composableBuilder(
     column: $table.signatureFile,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<LaunchMethod?, LaunchMethod, String>
+  get launchMethod => $composableBuilder(
+    column: $table.launchMethod,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<bool> get aerobatic => $composableBuilder(
+    column: $table.aerobatic,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sailplaneTows => $composableBuilder(
+    column: $table.sailplaneTows,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get bannerTows => $composableBuilder(
+    column: $table.bannerTows,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get revalidationFlight => $composableBuilder(
+    column: $table.revalidationFlight,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -17238,6 +17623,31 @@ class $$FlightsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get launchMethod => $composableBuilder(
+    column: $table.launchMethod,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get aerobatic => $composableBuilder(
+    column: $table.aerobatic,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sailplaneTows => $composableBuilder(
+    column: $table.sailplaneTows,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get bannerTows => $composableBuilder(
+    column: $table.bannerTows,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get revalidationFlight => $composableBuilder(
+    column: $table.revalidationFlight,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$AirportsTableOrderingComposer get departure {
     final $$AirportsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -17433,6 +17843,30 @@ class $$FlightsTableAnnotationComposer
 
   GeneratedColumn<String> get signatureFile => $composableBuilder(
     column: $table.signatureFile,
+    builder: (column) => column,
+  );
+
+  GeneratedColumnWithTypeConverter<LaunchMethod?, String> get launchMethod =>
+      $composableBuilder(
+        column: $table.launchMethod,
+        builder: (column) => column,
+      );
+
+  GeneratedColumn<bool> get aerobatic =>
+      $composableBuilder(column: $table.aerobatic, builder: (column) => column);
+
+  GeneratedColumn<int> get sailplaneTows => $composableBuilder(
+    column: $table.sailplaneTows,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get bannerTows => $composableBuilder(
+    column: $table.bannerTows,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get revalidationFlight => $composableBuilder(
+    column: $table.revalidationFlight,
     builder: (column) => column,
   );
 
@@ -17640,6 +18074,11 @@ class $$FlightsTableTableManager
                 Value<String?> trackSource = const Value.absent(),
                 Value<bool> proficiencyCheck = const Value.absent(),
                 Value<String?> signatureFile = const Value.absent(),
+                Value<LaunchMethod?> launchMethod = const Value.absent(),
+                Value<bool> aerobatic = const Value.absent(),
+                Value<int?> sailplaneTows = const Value.absent(),
+                Value<int?> bannerTows = const Value.absent(),
+                Value<bool> revalidationFlight = const Value.absent(),
               }) => FlightsCompanion(
                 id: id,
                 syncId: syncId,
@@ -17666,6 +18105,11 @@ class $$FlightsTableTableManager
                 trackSource: trackSource,
                 proficiencyCheck: proficiencyCheck,
                 signatureFile: signatureFile,
+                launchMethod: launchMethod,
+                aerobatic: aerobatic,
+                sailplaneTows: sailplaneTows,
+                bannerTows: bannerTows,
+                revalidationFlight: revalidationFlight,
               ),
           createCompanionCallback:
               ({
@@ -17695,6 +18139,11 @@ class $$FlightsTableTableManager
                 Value<String?> trackSource = const Value.absent(),
                 Value<bool> proficiencyCheck = const Value.absent(),
                 Value<String?> signatureFile = const Value.absent(),
+                Value<LaunchMethod?> launchMethod = const Value.absent(),
+                Value<bool> aerobatic = const Value.absent(),
+                Value<int?> sailplaneTows = const Value.absent(),
+                Value<int?> bannerTows = const Value.absent(),
+                Value<bool> revalidationFlight = const Value.absent(),
               }) => FlightsCompanion.insert(
                 id: id,
                 syncId: syncId,
@@ -17721,6 +18170,11 @@ class $$FlightsTableTableManager
                 trackSource: trackSource,
                 proficiencyCheck: proficiencyCheck,
                 signatureFile: signatureFile,
+                launchMethod: launchMethod,
+                aerobatic: aerobatic,
+                sailplaneTows: sailplaneTows,
+                bannerTows: bannerTows,
+                revalidationFlight: revalidationFlight,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -19312,6 +19766,7 @@ typedef $$LicenceRatingsTableCreateCompanionBuilder =
       required RatingKind kind,
       Value<AircraftClass?> aircraftClass,
       Value<String?> name,
+      Value<LaunchMethod?> launchMethod,
       Value<int?> level,
       Value<DateTime?> issueDate,
       Value<DateTime?> lastCheckDate,
@@ -19326,6 +19781,7 @@ typedef $$LicenceRatingsTableUpdateCompanionBuilder =
       Value<RatingKind> kind,
       Value<AircraftClass?> aircraftClass,
       Value<String?> name,
+      Value<LaunchMethod?> launchMethod,
       Value<int?> level,
       Value<DateTime?> issueDate,
       Value<DateTime?> lastCheckDate,
@@ -19390,6 +19846,12 @@ class $$LicenceRatingsTableFilterComposer
   ColumnFilters<String> get name => $composableBuilder(
     column: $table.name,
     builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<LaunchMethod?, LaunchMethod, String>
+  get launchMethod => $composableBuilder(
+    column: $table.launchMethod,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
   );
 
   ColumnFilters<int> get level => $composableBuilder(
@@ -19475,6 +19937,11 @@ class $$LicenceRatingsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get launchMethod => $composableBuilder(
+    column: $table.launchMethod,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get level => $composableBuilder(
     column: $table.level,
     builder: (column) => ColumnOrderings(column),
@@ -19552,6 +20019,12 @@ class $$LicenceRatingsTableAnnotationComposer
 
   GeneratedColumn<String> get name =>
       $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<LaunchMethod?, String> get launchMethod =>
+      $composableBuilder(
+        column: $table.launchMethod,
+        builder: (column) => column,
+      );
 
   GeneratedColumn<int> get level =>
       $composableBuilder(column: $table.level, builder: (column) => column);
@@ -19636,6 +20109,7 @@ class $$LicenceRatingsTableTableManager
                 Value<RatingKind> kind = const Value.absent(),
                 Value<AircraftClass?> aircraftClass = const Value.absent(),
                 Value<String?> name = const Value.absent(),
+                Value<LaunchMethod?> launchMethod = const Value.absent(),
                 Value<int?> level = const Value.absent(),
                 Value<DateTime?> issueDate = const Value.absent(),
                 Value<DateTime?> lastCheckDate = const Value.absent(),
@@ -19648,6 +20122,7 @@ class $$LicenceRatingsTableTableManager
                 kind: kind,
                 aircraftClass: aircraftClass,
                 name: name,
+                launchMethod: launchMethod,
                 level: level,
                 issueDate: issueDate,
                 lastCheckDate: lastCheckDate,
@@ -19662,6 +20137,7 @@ class $$LicenceRatingsTableTableManager
                 required RatingKind kind,
                 Value<AircraftClass?> aircraftClass = const Value.absent(),
                 Value<String?> name = const Value.absent(),
+                Value<LaunchMethod?> launchMethod = const Value.absent(),
                 Value<int?> level = const Value.absent(),
                 Value<DateTime?> issueDate = const Value.absent(),
                 Value<DateTime?> lastCheckDate = const Value.absent(),
@@ -19674,6 +20150,7 @@ class $$LicenceRatingsTableTableManager
                 kind: kind,
                 aircraftClass: aircraftClass,
                 name: name,
+                launchMethod: launchMethod,
                 level: level,
                 issueDate: issueDate,
                 lastCheckDate: lastCheckDate,

@@ -1,7 +1,7 @@
 import '../services/database.dart';
 
 /// EASA logbook "pilot function time" column.
-enum PilotFunction { pic, coPilot, dual, instructor }
+enum PilotFunction { pic, coPilot, dual, instructor, examiner }
 
 /// How a flight is logged in the EASA logbook, given SELF's role and crew
 /// (AMC1 FCL.050(b) and (i)(8)).
@@ -43,6 +43,10 @@ class LogbookFunction {
           function: PilotFunction.dual,
           picPerson: examiner ?? single(CrewRole.ins),
         );
+      // SELF is the examiner: FE time, which is also PIC time
+      // (AMC1 SFCL.050(b)(1)(iv)).
+      case CrewRole.exm:
+        return const LogbookFunction(function: PilotFunction.examiner);
       case CrewRole.ins:
         return const LogbookFunction(function: PilotFunction.instructor);
       case CrewRole.sic:

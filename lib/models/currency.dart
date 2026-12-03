@@ -27,6 +27,7 @@
 // helicopter pilots (FCL.140.H(b), FCL.740.H(a)(2)(ii)(B)). Everything else
 // asks for flight time.
 
+import '../core/app_info.dart';
 import '../services/database.dart';
 
 /// One flight as the currency rules see it.
@@ -50,6 +51,10 @@ class CurrencyFlight {
     this.sessionInstruction = Duration.zero,
     this.mountainLandings = 0,
     this.cruiseRelief = false,
+    this.launchMethod,
+    this.examiner = Duration.zero,
+    this.sailplaneTows = 0,
+    this.bannerTows = 0,
   });
 
   /// Departure time.
@@ -96,6 +101,17 @@ class CurrencyFlight {
 
   /// Whether the pilot flew as cruise relief co-pilot.
   final bool cruiseRelief;
+
+  /// How a sailplane was launched (Part-SFCL): each landing is one launch.
+  final LaunchMethod? launchMethod;
+
+  /// Time as examiner (Part-SFCL credits it to FI(S) recency,
+  /// SFCL.360(b)).
+  final Duration examiner;
+
+  /// Sailplanes and banners towed (SFCL.205(f)).
+  final int sailplaneTows;
+  final int bannerTows;
 
   int get landings => dayLandings + nightLandings;
 
@@ -278,13 +294,21 @@ extension LicenceRatingTitle on LicenceRating {
     final named = name?.trim();
     final hasName = named != null && named.isNotEmpty;
     return switch (kind) {
-      RatingKind.classRating => aircraftClass?.label ?? kind.label,
+      // An SPL's class ratings are its privileges (SFCL.150).
+      RatingKind.classRating when isSoarFlavor && aircraftClass != null =>
+        '${aircraftClass!.label} privileges',
+      RatingKind.classRating => aircraftClass?.label ?? kind.labelFor(),
       RatingKind.instrument => 'IR',
       RatingKind.basicInstrument => 'BIR',
       RatingKind.languageProficiency =>
         '${hasName ? named : 'Language'}${level == null ? '' : ' level $level'}',
       RatingKind.towing => hasName ? 'Towing ($named)' : kind.label,
-      _ => hasName ? named : kind.label,
+      RatingKind.launchMethod => switch (launchMethod) {
+        final m? => '${m.groupLabel} privileges',
+        null => kind.labelFor(),
+      },
+      RatingKind.aerobatic when hasName => 'Aerobatic ($named)',
+      _ => hasName ? named : kind.labelFor(),
     };
   }
 
@@ -363,14 +387,7 @@ class CurrencyCalculator {
 
   // Validity -----------------------------------------------------------------
 
-  CurrencyItem _medical(MedicalCertificate m) => CurrencyItem(
-    key: 'medical:${m.id}',
-    kind: CurrencyKind.validity,
-    title: 'Medical ${m.medicalClass.label}',
-    subtitle: m.limitations,
-    validUntil: dateOnly(m.expiryDate),
-    medicalId: m.id,
-  );
+  CurrencyItem _medical(MedicalCertificate m) => medicalCurrencyItem(m);
 
   /// The note on an EBT practical assessment standing in for the check.
   static String _ebtNote(String reference) =>
@@ -777,6 +794,8 @@ class CurrencyCalculator {
       case RatingKind.night:
       case RatingKind.aerobatic:
       case RatingKind.towing:
+      case RatingKind.launchMethod:
+      case RatingKind.cloudFlying:
       case RatingKind.flightTest:
       case RatingKind.other:
         break;
@@ -1564,30 +1583,65 @@ class CurrencyCalculator {
     required int Function(CurrencyFlight) amount,
     required int needed,
     required DateTime Function(DateTime) until,
-  }) {
-    var done = 0;
-    DateTime? validUntil;
-    for (final f in flown) {
-      final lastDay = until(dateOnly(f.date));
-      if (lastDay.isBefore(today)) break;
-      final a = amount(f);
-      if (a <= 0) continue;
-      done += a;
-      if (validUntil == null && done >= needed) validUntil = lastDay;
-    }
-    return (validUntil: validUntil, done: done);
-  }
+  }) => rollingWindow(
+    flown,
+    today: today,
+    amount: amount,
+    needed: needed,
+    until: until,
+  );
 
-  /// Calendar days, not 90 × 24 h: those land on the wrong day across a DST
-  /// change.
-  static DateTime _plus90Days(DateTime d) =>
-      DateTime(d.year, d.month, d.day + 90);
+  static DateTime _plus90Days(DateTime d) => plus90Days(d);
 
-  static String _date(DateTime d) =>
-      '${d.day} ${_months[d.month - 1]} ${d.year}';
-
-  static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
+  static String _date(DateTime d) => currencyDate(d);
 }
+
+// Shared with the Part-SFCL rules (currency_sfcl.dart) ---------------------
+
+/// The validity of medical certificate [m] (Part-MED).
+CurrencyItem medicalCurrencyItem(MedicalCertificate m) => CurrencyItem(
+  key: 'medical:${m.id}',
+  kind: CurrencyKind.validity,
+  title: 'Medical ${m.medicalClass.label}',
+  subtitle: m.limitations,
+  validUntil: dateOnly(m.expiryDate),
+  medicalId: m.id,
+);
+
+/// A rolling-window rule: at least [needed] of [amount] in the flights that
+/// still count on [today], a flight on day d counting until [until](d).
+///
+/// [flown] must be most recent first. The rule is met until the day the
+/// flight that reached [needed] stops counting; [done] is how much counts
+/// today.
+({DateTime? validUntil, int done}) rollingWindow(
+  List<CurrencyFlight> flown, {
+  required DateTime today,
+  required int Function(CurrencyFlight) amount,
+  required int needed,
+  required DateTime Function(DateTime) until,
+}) {
+  var done = 0;
+  DateTime? validUntil;
+  for (final f in flown) {
+    final lastDay = until(dateOnly(f.date));
+    if (lastDay.isBefore(today)) break;
+    final a = amount(f);
+    if (a <= 0) continue;
+    done += a;
+    if (validUntil == null && done >= needed) validUntil = lastDay;
+  }
+  return (validUntil: validUntil, done: done);
+}
+
+/// Calendar days, not 90 × 24 h: those land on the wrong day across a DST
+/// change.
+DateTime plus90Days(DateTime d) => DateTime(d.year, d.month, d.day + 90);
+
+/// "16 Nov 2026", as the notes write dates.
+String currencyDate(DateTime d) => '${d.day} ${_months[d.month - 1]} ${d.year}';
+
+const _months = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_info.dart';
 import '../core/fab_hero_tags.dart';
 import '../providers/currency_settings_provider.dart';
 import '../providers/licence_providers.dart';
@@ -202,8 +203,11 @@ class _CurrencySettingsPageState extends ConsumerState<CurrencySettingsPage> {
                   secondary: Icon(Icons.update, color: cs.primary),
                   title: const Text('Recency from the logbook'),
                   subtitle: const Text(
-                    'Also remind me when passenger (90 days) or LAPL recency '
-                    'is about to lapse',
+                    isSoarFlavor
+                        ? 'Also remind me when passenger (90 days), SPL or '
+                              'launch method recency is about to lapse'
+                        : 'Also remind me when passenger (90 days) or LAPL '
+                              'recency is about to lapse',
                   ),
                   value: settings.recencyReminders,
                   onChanged: enabled
@@ -213,13 +217,41 @@ class _CurrencySettingsPageState extends ConsumerState<CurrencySettingsPage> {
               ],
             ),
           ),
+          if (isSoarFlavor) ...[
+            const SizedBox(height: 8),
+            const SectionHeader(title: 'Flight form', uppercase: true),
+            Card(
+              child: SwitchListTile(
+                secondary: Icon(
+                  Icons.rocket_launch_outlined,
+                  color: cs.primary,
+                ),
+                title: const Text('Hide launch methods without privileges'),
+                subtitle: const Text(
+                  'Offer only the launch methods your launch privileges cover '
+                  '(SFCL.155). Leave off to log any method, e.g. while '
+                  'training for it.',
+                ),
+                value: ref.watch(hideUnprivilegedLaunchesProvider),
+                onChanged: ref
+                    .read(hideUnprivilegedLaunchesProvider.notifier)
+                    .set,
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Text(
-              'Recency is worked out from the flights in your logbook, using '
-              'each aircraft\'s class or type rating. Validity follows EASA '
-              'Part-FCL; always check the dates endorsed on your licence.',
+              isSoarFlavor
+                  ? 'Recency is worked out from the flights in your logbook: '
+                        'sailplane or TMG, launch method and cloud flying '
+                        'time. It follows EASA Part-SFCL; always check the '
+                        'dates endorsed on your licence.'
+                  : 'Recency is worked out from the flights in your logbook, '
+                        'using each aircraft\'s class or type rating. Validity '
+                        'follows EASA Part-FCL; always check the dates '
+                        'endorsed on your licence.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: cs.onSurfaceVariant,
               ),

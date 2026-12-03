@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/app_info.dart';
 import '../core/fab_hero_tags.dart';
 import '../models/currency.dart';
 import '../providers/database_provider.dart';
@@ -191,20 +192,22 @@ class _PdfExportSettingsPageState extends ConsumerState<PdfExportSettingsPage> {
               ),
             ),
           ),
-          Card(
-            child: SwitchListTile(
-              secondary: Icon(
-                Icons.supervisor_account_outlined,
-                color: theme.colorScheme.primary,
+          // Part-FCL only: the Soar logbook has no PICUS column.
+          if (!isSoarFlavor)
+            Card(
+              child: SwitchListTile(
+                secondary: Icon(
+                  Icons.supervisor_account_outlined,
+                  color: theme.colorScheme.primary,
+                ),
+                title: const Text('PICUS column'),
+                subtitle: const Text(
+                  'Log PIC under supervision time in its own column',
+                ),
+                value: ref.watch(picusColumnProvider),
+                onChanged: ref.read(picusColumnProvider.notifier).set,
               ),
-              title: const Text('PICUS column'),
-              subtitle: const Text(
-                'Log PIC under supervision time in its own column',
-              ),
-              value: ref.watch(picusColumnProvider),
-              onChanged: ref.read(picusColumnProvider.notifier).set,
             ),
-          ),
           const SizedBox(height: 24),
           FilledButton.icon(
             onPressed: _exporting ? null : _export,

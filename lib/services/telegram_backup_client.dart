@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:intl/intl.dart';
 import 'package:logging/logging.dart';
 
+import '../core/app_info.dart';
 import 'backup_service.dart';
 import 'cloud_backup_client.dart';
 import 'telegram_bot_api.dart';
@@ -36,8 +37,17 @@ class TelegramBackupClient implements CloudBackupClient {
 
   /// 19 MiB: under the 20 MB download limit however a MB is counted.
   static const defaultPartSize = 19 * 1024 * 1024;
-  static const indexFileName = 'zenith-index.json';
-  static const _descriptionTag = 'zenith-index:';
+
+  /// Zenith Soar keeps its own index, so both apps can back up through the
+  /// same bot and chat without seeing each other's backups.
+  static const indexFileName = isSoarFlavor
+      ? 'zenith-soar-index.json'
+      : 'zenith-index.json';
+  static const _descriptionTag = isSoarFlavor
+      ? _soarDescriptionTag
+      : _zenithDescriptionTag;
+  static const _zenithDescriptionTag = 'zenith-index:';
+  static const _soarDescriptionTag = 'zenith-soar-index:';
 
   /// Younger messages are deleted rather than kept as free slots (Telegram
   /// allows 48 hours; the rest is margin for clock skew).
@@ -457,10 +467,23 @@ class TelegramBackupClient implements CloudBackupClient {
     final fileId =
         (message['document'] as Map<String, dynamic>)['file_id'] as String;
     try {
+      // The other app's pointer stays: one bot can serve both.
+      final current =
+          await api.call('getMyDescription') as Map<String, dynamic>;
+      final others = (current['description'] as String? ?? '')
+          .split('\n')
+          .where(
+            (l) =>
+                !l.startsWith(_descriptionTag) &&
+                (l.startsWith(_zenithDescriptionTag) ||
+                    l.startsWith(_soarDescriptionTag)),
+          );
       await api.call('setMyDescription', {
-        'description':
-            'Zenith keeps your logbook backups in this chat.\n\n'
-            '$_descriptionTag${index.messageId} $fileId',
+        'description': [
+          'Zenith keeps your logbook backups in this chat.\n',
+          ...others,
+          '$_descriptionTag${index.messageId} $fileId',
+        ].join('\n'),
       });
     } catch (e) {
       // Only a fallback for an unpinned index.

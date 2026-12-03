@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_info.dart';
 import '../core/app_page_route.dart';
 import '../core/fab_hero_tags.dart';
 import '../models/sync_progress.dart';
@@ -28,9 +29,14 @@ class AircraftTypeListScaffold extends ConsumerStatefulWidget {
     this.suggestFor,
     this.suggestDesignator,
     this.suggestNames = const [],
+    this.soar = isSoarFlavor,
   });
 
   final String title;
+
+  /// In Soar only glider/sailplane/motorglider types and TMG candidates are
+  /// listed.
+  final bool soar;
   final void Function(IcaoAircraft type) onTap;
 
   /// Called with the type just created through the "Add" FAB.
@@ -208,8 +214,9 @@ class _AircraftTypeListScaffoldState
         ),
       ];
     }
+    final source = widget.soar ? _soarTypes(all) : all;
     final types = filterIcaoTypes(
-      _customOnly ? all.where((t) => t.userInserted).toList() : all,
+      _customOnly ? source.where((t) => t.userInserted).toList() : source,
       _query,
     );
     if (types.isEmpty) {
@@ -233,7 +240,7 @@ class _AircraftTypeListScaffoldState
       ];
     }
     final suggestions = _query.isEmpty && !_customOnly
-        ? _suggestionsFrom(all)
+        ? _suggestionsFrom(source)
         : const <IcaoAircraft>[];
     Widget card(IcaoAircraft t) =>
         ModelCard(aircraft: t, onTap: () => widget.onTap(t));
@@ -301,6 +308,27 @@ List<IcaoAircraft> filterIcaoTypes(List<IcaoAircraft> types, String query) {
   }
   return [...exact, ...prefix, ...other];
 }
+
+/// Descriptions that are sailplanes under Part-SFCL.
+const _soarDescriptions = {
+  AircraftDescription.glider,
+  AircraftDescription.sailplane,
+  AircraftDescription.motorglider,
+};
+
+/// The ICAO types the Soar flavor lists: gliders, sailplanes, motorgliders
+/// and TMG candidates.
+///
+/// shortcut: ICAO doesn't flag TMGs in Doc 8643, so single piston or
+/// electric landplanes are included as TMG candidates; revisit when the
+/// download flags TMGs.
+List<IcaoAircraft> _soarTypes(List<IcaoAircraft> types) => types.where((t) {
+  return _soarDescriptions.contains(t.description) ||
+      (t.description == AircraftDescription.landplane &&
+          t.engineCount == 1 &&
+          (t.engineType == EngineType.piston ||
+              t.engineType == EngineType.electric));
+}).toList();
 
 class _ListHeader extends StatelessWidget {
   const _ListHeader(this.text);

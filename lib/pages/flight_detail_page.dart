@@ -146,6 +146,15 @@ class _FlightDetailView extends ConsumerWidget {
             final n? when n > 0 => n,
             _ => null,
           },
+          launchMethod: flight.flight.launchMethod,
+          sailplaneTows: switch (flight.flight.sailplaneTows) {
+            final n? when n > 0 => n,
+            _ => null,
+          },
+          bannerTows: switch (flight.flight.bannerTows) {
+            final n? when n > 0 => n,
+            _ => null,
+          },
         ),
       ],
       if (flightRules != null && !isSession) ...[
@@ -338,6 +347,8 @@ class _FlightRulesTimesCard extends StatelessWidget {
       instrumentOverridden: changed(LogbookTimeField.ifr, ifr),
       visualOverridden: vfr(logged) != vfr(original),
       nightOverridden: changed(LogbookTimeField.night, night),
+      // Zenith Soar: the IFR time is the time flown in cloud.
+      aerobatic: f.aerobatic,
     );
   }
 }

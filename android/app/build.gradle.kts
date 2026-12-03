@@ -54,7 +54,16 @@ android {
             applicationId = "it.winstriker.zenithsoar"
             manifestPlaceholders["appName"] = "Zenith Soar"
         }
+        // Zenith Soar Debug: installable alongside Zenith Soar.
+        create("soardev") {
+            dimension = "app"
+            applicationId = "it.winstriker.zenithsoardebug"
+            manifestPlaceholders["appName"] = "Zenith Soar Debug"
+        }
     }
+
+    // Zenith Soar Debug wears Zenith Debug's icon.
+    sourceSets.getByName("soardev").res.srcDir("src/dev/res")
 
     // With --split-per-abi, also build the universal APK in the same run.
     splits {

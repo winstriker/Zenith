@@ -14,7 +14,15 @@ FlightWithStats _flight({
   Duration block = const Duration(minutes: 90),
   int? simulatorId,
   bool proficiencyCheck = false,
+  bool revalidationFlight = false,
   String? remarks = 'Nice',
+  bool aerobatic = false,
+  LaunchMethod? launchMethod,
+  int dayLandings = 1,
+  int? nightLandings,
+  AircraftClass? aircraftClass,
+  int? sailplaneTows,
+  int? bannerTows,
 }) => FlightWithStats(
   flight: Flight(
     syncId: 'test',
@@ -24,16 +32,40 @@ FlightWithStats _flight({
     arrivalTime: _dep.add(block),
     isRecording: false,
     proficiencyCheck: proficiencyCheck,
+    aerobatic: aerobatic,
+    revalidationFlight: revalidationFlight,
+    launchMethod: launchMethod,
     flightRules: rules,
     instrumentMinutes: instrumentMinutes,
     nightMinutes: nightMinutes,
     pilotRole: pilotRole,
     remarks: remarks,
-    dayLandings: 1,
+    dayLandings: dayLandings,
+    nightLandings: nightLandings,
     logbookOverrides: overrides,
     simulatorId: simulatorId,
+    sailplaneTows: sailplaneTows,
+    bannerTows: bannerTows,
   ),
   dataPoints: const [],
+  aircraftWithStats: aircraftClass == null
+      ? null
+      : AircraftWithStats(
+          id: 1,
+          tailNumber: 'D-KABC',
+          icaoAircraft: 1,
+          aircraftClass: aircraftClass,
+          description: AircraftDescription.landplane,
+          modelFullName: 'Super Dimona',
+          designator: 'HK36',
+          manufacturer: 'DIAMOND',
+          engineCount: 1,
+          engineType: EngineType.piston,
+          wakeTurbolenceCategory: WakeTurbulenceCategory.L,
+          wakeTurbolenceGroup: WakeTurbulenceGroup.Z,
+          userInserted: false,
+          flightCount: 1,
+        ),
 );
 
 Duration _m(int minutes) => Duration(minutes: minutes);
@@ -281,12 +313,31 @@ void main() {
       expect(entry.time(LogbookTimeField.pic), Duration.zero);
     });
 
-    test('dual flights name their instructor', () {
+    test('revalidation and recency dual flights name their instructor', () {
+      final entry = LogbookEntry.of(
+        _flight(pilotRole: 'dual', revalidationFlight: true),
+        crew: const [instructor],
+      );
+      expect(entry.remarks, 'Instructor Giulia Bassi. Nice');
+    });
+
+    test('other dual flights have the instructor as PIC name only', () {
       final entry = LogbookEntry.of(
         _flight(pilotRole: 'dual'),
         crew: const [instructor],
       );
-      expect(entry.remarks, 'Instructor Giulia Bassi. Nice');
+      expect(entry.remarks, 'Nice');
+      expect(entry.picName, 'Bassi');
+    });
+
+    test('Soar: dual flights name their instructor as PIC only', () {
+      final entry = LogbookEntry.of(
+        _flight(pilotRole: 'dual', revalidationFlight: true),
+        crew: const [instructor],
+        soar: true,
+      );
+      expect(entry.remarks, 'Nice');
+      expect(entry.picName, 'Bassi');
     });
 
     test('PICUS is PIC time certified by the PIC', () {
@@ -335,6 +386,91 @@ void main() {
       expect(crewValidationError(CrewRole.spic, const [instructor]), isNull);
       expect(crewValidationError(CrewRole.crcp, const []), isNotNull);
       expect(crewValidationError(CrewRole.crcp, const [pic]), isNull);
+    });
+  });
+
+  group('Part-SFCL columns (AMC1 SFCL.050)', () {
+    test('an examiner logs FE time, which is PIC time too', () {
+      final entry = LogbookEntry.of(_flight(pilotRole: 'exm'));
+      expect(entry.time(LogbookTimeField.examiner), _m(90));
+      // In the FCL logbook, without an examiner column, as before: PIC.
+      expect(entry.time(LogbookTimeField.pic), _m(90));
+      expect(entry.time(LogbookTimeField.instructor), Duration.zero);
+      expect(entry.time(LogbookTimeField.dual), Duration.zero);
+      expect(entry.picName, 'SELF');
+    });
+
+    test('other roles log no FE time', () {
+      for (final role in ['pic', 'ins', 'dual']) {
+        expect(
+          LogbookEntry.of(
+            _flight(pilotRole: role),
+          ).time(LogbookTimeField.examiner),
+          Duration.zero,
+          reason: role,
+        );
+      }
+    });
+
+    test('aerobatic time is the whole flight when it was aerobatic', () {
+      expect(
+        LogbookEntry.of(
+          _flight(aerobatic: true),
+        ).time(LogbookTimeField.aerobatic),
+        _m(90),
+      );
+      expect(
+        LogbookEntry.of(_flight()).time(LogbookTimeField.aerobatic),
+        Duration.zero,
+      );
+    });
+
+    test('TMG time is the time in a touring motor glider', () {
+      expect(
+        LogbookEntry.of(
+          _flight(aircraftClass: AircraftClass.tmg),
+        ).time(LogbookTimeField.tmg),
+        _m(90),
+      );
+      expect(
+        LogbookEntry.of(
+          _flight(aircraftClass: AircraftClass.sailplane),
+        ).time(LogbookTimeField.tmg),
+        Duration.zero,
+      );
+    });
+
+    test('every landing is a launch, in its method\'s column', () {
+      expect(
+        LogbookEntry.of(
+          _flight(
+            launchMethod: LaunchMethod.winch,
+            dayLandings: 3,
+            nightLandings: 1,
+          ),
+        ).launches,
+        {'WL': 4},
+      );
+      // Car launches are counted with winch ones (SFCL.155(a)(1)).
+      expect(
+        LogbookEntry.of(_flight(launchMethod: LaunchMethod.car)).launches,
+        {'WL': 1},
+      );
+      expect(LogbookEntry.of(_flight()).launches, isEmpty);
+      expect(
+        LogbookEntry.of(
+          _flight(launchMethod: LaunchMethod.aerotow, dayLandings: 0),
+        ).launches,
+        isEmpty,
+      );
+    });
+
+    test('tows are said in the remarks (SFCL.205(f))', () {
+      expect(
+        LogbookEntry.of(_flight(sailplaneTows: 3, bannerTows: 1)).remarks,
+        '3 sailplane tows. 1 banner tow. Nice',
+      );
+      expect(LogbookEntry.of(_flight(sailplaneTows: 0)).remarks, 'Nice');
     });
   });
 }

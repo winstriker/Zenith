@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import '../core/app_info.dart';
+
 /// The time columns of the EASA logbook a flight fills in.
 ///
 /// The names are stored (see [LogbookOverrides.toJson]): don't rename them.
@@ -11,7 +13,9 @@ enum LogbookTimeField {
   singlePilotMe('Single-pilot ME'),
   multiPilot('Multi-pilot'),
   night('Night'),
-  ifr('IFR'),
+
+  /// In Soar, cloud flying time: it is stored as instrument time.
+  ifr(isSoarFlavor ? 'Cloud flying' : 'IFR'),
   pic('PIC'),
 
   /// Only in previous totals: flights log PICUS time as PIC, and the
@@ -23,7 +27,18 @@ enum LogbookTimeField {
 
   /// Total time of a session in a flight simulation training device
   /// (column 11). Simulator sessions fill in this one only.
-  fstd('FSTD session');
+  fstd('FSTD session'),
+
+  /// Pilot function time as examiner (FE). Like instructor time, it is also
+  /// PIC time (AMC1 SFCL.050(b)(1)(iv)).
+  examiner('Examiner'),
+
+  /// Operational condition time: the flight was aerobatic
+  /// (AMC1 SFCL.050(a)(2)(ix)).
+  aerobatic('Aerobatic'),
+
+  /// Time in an aircraft of the touring motor glider class.
+  tmg('TMG');
 
   const LogbookTimeField(this.label);
   final String label;

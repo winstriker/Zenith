@@ -10,6 +10,7 @@ import 'package:zenith/providers/flight_form_provider.dart';
 import 'package:zenith/services/adsb_flight_importer.dart';
 import 'package:zenith/services/adsb_track_source.dart';
 import 'package:zenith/services/database.dart';
+import 'package:zenith/services/flight_service.dart';
 import 'package:zenith/widgets/flight_card.dart';
 import 'package:zenith/widgets/time_input.dart';
 import 'package:zenith/widgets/time_pill.dart';
@@ -79,6 +80,8 @@ void main() {
       isRecording: false,
       simulatorId: simulator,
       proficiencyCheck: false,
+      aerobatic: false,
+      revalidationFlight: false,
     ),
     dataPoints: const [],
     departure: from,
@@ -309,6 +312,66 @@ void main() {
     expect(form().departureDate.year, isNot(2020));
     expect(times(tester).first, form().depTime);
     await close(tester);
+  });
+
+  testWidgets('the launch method and aerobatic flag are saved and edited', (
+    tester,
+  ) async {
+    final service = FlightService(db);
+    Future<Flight> saved() => db.select(db.flights).getSingle();
+    final id = await tester.runAsync(
+      () => service.addFlight(
+        departureId: null,
+        arrivalId: null,
+        title: 'LIRF → LIRF',
+        departureTime: DateTime.utc(2026, 7, 9, 12),
+        launchMethod: LaunchMethod.aerotow,
+        aerobatic: true,
+      ),
+    );
+    final older = await tester.runAsync(
+      () => service.addFlight(
+        departureId: null,
+        arrivalId: null,
+        title: 'LIRF → LIRF',
+        departureTime: DateTime.utc(2026, 7, 1, 12),
+        launchMethod: LaunchMethod.winch,
+      ),
+    );
+    // The most recent one is what a new flight starts with.
+    expect(
+      await tester.runAsync(service.lastLaunchMethod),
+      LaunchMethod.aerotow,
+    );
+    await tester.runAsync(() => service.deleteSession(older!));
+
+    final f = (await tester.runAsync(saved))!;
+    expect(f.launchMethod, LaunchMethod.aerotow);
+    expect(f.aerobatic, isTrue);
+
+    await open(
+      tester,
+      FlightFormPage(
+        flightToEdit: FlightWithStats(flight: f, dataPoints: const []),
+      ),
+    );
+    expect(form().launchMethod, LaunchMethod.aerotow);
+    expect(form().aerobatic, isTrue);
+    await close(tester);
+
+    await tester.runAsync(
+      () => service.updateFlight(
+        flightId: id!,
+        departureId: null,
+        arrivalId: null,
+        title: f.title,
+        departureTime: f.departureTime,
+        launchMethod: LaunchMethod.winch,
+      ),
+    );
+    final updated = (await tester.runAsync(saved))!;
+    expect(updated.launchMethod, LaunchMethod.winch);
+    expect(updated.aerobatic, isFalse);
   });
 
   testWidgets('a card without arrival time shows none', (tester) async {

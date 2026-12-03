@@ -50,5 +50,9 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+# Reference documents and scans kept next to the project, not part of it.
+/*.pdf
+/*.jpg
+
 # Widget Preview related
 .widget_preview/

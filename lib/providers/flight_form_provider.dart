@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import '../core/app_info.dart';
 import '../models/crew_rules.dart';
 import '../models/logbook_entry.dart';
 import '../services/database.dart';
@@ -37,7 +38,12 @@ class FlightFormState {
     this.instrumentMinutes,
     this.pilotRole = CrewRole.pic,
     List<CrewMember>? crewMembers,
+    this.launchMethod,
+    this.aerobatic = false,
+    this.sailplaneTows = 0,
+    this.bannerTows = 0,
     this.proficiencyCheck = true,
+    this.revalidationFlight = false,
     this.track = const [],
   }) : departureDate = departureDate ?? DateTime.now(),
        crewMembers = crewMembers ?? const [];
@@ -80,6 +86,17 @@ class FlightFormState {
   /// IFR time the pilot entered, for flights that change rules on the way.
   /// VFR and IFR flights don't use it: theirs follows from the block time.
   final int? instrumentMinutes;
+
+  /// Zenith Soar: how the sailplane was launched. Null for a TMG, which
+  /// takes off under power, and when not known.
+  final LaunchMethod? launchMethod;
+
+  /// Zenith Soar: whether the flight was aerobatic.
+  final bool aerobatic;
+
+  /// Zenith Soar: sailplanes and banners towed, in a TMG (SFCL.205).
+  final int sailplaneTows;
+  final int bannerTows;
   final CrewRole pilotRole;
   final List<CrewMember> crewMembers;
 
@@ -87,6 +104,11 @@ class FlightFormState {
   /// Only asked, and only saved, when an examiner is in the crew: see
   /// [isProficiencyCheck].
   final bool proficiencyCheck;
+
+  /// Zenith: whether the dual flight is part of a class rating revalidation
+  /// or LAPL recency, as the pilot ticked it. Only asked, and only saved,
+  /// for a dual flight with an instructor: see [isRevalidationFlight].
+  final bool revalidationFlight;
 
   /// The flight's track (recorded, or from ADS-B), when it has one: the
   /// route night time is worked out along.
@@ -115,11 +137,17 @@ class FlightFormState {
     int? mountainLandings,
     String? flightRules,
     int? instrumentMinutes,
+    LaunchMethod? launchMethod,
+    bool? aerobatic,
+    int? sailplaneTows,
+    int? bannerTows,
     CrewRole? pilotRole,
     List<CrewMember>? crewMembers,
     bool? proficiencyCheck,
+    bool? revalidationFlight,
     List<TimedPosition>? track,
     bool clearInstrument = false,
+    bool clearLaunchMethod = false,
     bool clearArrivalDate = false,
     bool clearDepIana = false,
     bool clearArrIana = false,
@@ -154,9 +182,16 @@ class FlightFormState {
       instrumentMinutes: clearInstrument
           ? null
           : (instrumentMinutes ?? this.instrumentMinutes),
+      launchMethod: clearLaunchMethod
+          ? null
+          : (launchMethod ?? this.launchMethod),
+      aerobatic: aerobatic ?? this.aerobatic,
+      sailplaneTows: sailplaneTows ?? this.sailplaneTows,
+      bannerTows: bannerTows ?? this.bannerTows,
       pilotRole: pilotRole ?? this.pilotRole,
       crewMembers: crewMembers ?? this.crewMembers,
       proficiencyCheck: proficiencyCheck ?? this.proficiencyCheck,
+      revalidationFlight: revalidationFlight ?? this.revalidationFlight,
       track: track ?? this.track,
     );
   }
@@ -277,6 +312,11 @@ class FlightFormState {
     return block - instrument;
   }
 
+  /// Cloud flying time: none for VFR, the whole block for IFR, the entered
+  /// split otherwise. Null when it can't be worked out yet.
+  Duration? get cloudTime =>
+      cloudTimeOf(flightRules, instrumentMinutes, _validBlockTime);
+
   /// Non-null when the IFR time entered doesn't fit in the block time.
   String? get instrumentError {
     if (rulesKind != FlightRulesKind.mixed) return null;
@@ -304,6 +344,18 @@ class FlightFormState {
 
   /// What gets saved: a proficiency check needs an examiner.
   bool get isProficiencyCheck => hasExaminer && proficiencyCheck;
+
+  /// Whether the revalidation/recency box applies: SELF flew dual with an
+  /// instructor, and not as a check (whose examiner signs instead).
+  bool get canBeRevalidationFlight =>
+      !isSoarFlavor &&
+      pilotRole == CrewRole.dual &&
+      !isProficiencyCheck &&
+      crewMembers.any((m) => m.role == CrewRole.ins);
+
+  /// What gets saved: see [canBeRevalidationFlight].
+  bool get isRevalidationFlight =>
+      canBeRevalidationFlight && revalidationFlight;
 
   /// Non-null when SELF's role and the crew roles are inconsistent.
   String? get crewError => crewValidationError(pilotRole, crewMembers);
@@ -486,6 +538,24 @@ class FlightFormNotifier extends Notifier<FlightFormState> {
 
   void setPilotRole(CrewRole role) => state = state.copyWith(pilotRole: role);
 
+  void setLaunchMethod(LaunchMethod? method) => state = state.copyWith(
+    launchMethod: method,
+    clearLaunchMethod: method == null,
+  );
+
+  void setAerobatic(bool value) => state = state.copyWith(aerobatic: value);
+  void setSailplaneTows(int count) =>
+      state = state.copyWith(sailplaneTows: count);
+  void setBannerTows(int count) => state = state.copyWith(bannerTows: count);
+
+  /// Zenith Soar: time flown in cloud, kept as the IFR time of a flight that
+  /// changes rules. Whether it is the whole flight is only told on saving
+  /// (see [cloudFlyingRules]): the times may still change.
+  void setCloudTime(Duration? time) =>
+      state = time == null || time == Duration.zero
+      ? state.copyWith(flightRules: 'VFR', clearInstrument: true)
+      : state.copyWith(flightRules: 'Y', instrumentMinutes: time.inMinutes);
+
   void addCrewMember(CrewMember member) =>
       _setCrew([...state.crewMembers, member]);
 
@@ -497,6 +567,9 @@ class FlightFormNotifier extends Notifier<FlightFormState> {
 
   void setProficiencyCheck(bool value) =>
       state = state.copyWith(proficiencyCheck: value);
+
+  void setRevalidationFlight(bool value) =>
+      state = state.copyWith(revalidationFlight: value);
 
   /// An examiner joining the crew ticks the proficiency check again: it is
   /// what a flight with an examiner usually is.
@@ -516,3 +589,28 @@ final flightFormProvider =
     NotifierProvider<FlightFormNotifier, FlightFormState>(
       FlightFormNotifier.new,
     );
+
+/// Zenith Soar: the cloud flying time stored flight rules stand for: none
+/// for VFR, the whole [block] for IFR, the instrument minutes otherwise.
+/// Null when it can't be told (no block time).
+Duration? cloudTimeOf(
+  String? flightRules,
+  int? instrumentMinutes,
+  Duration? block,
+) => switch (FlightRulesKind.of(flightRules)) {
+  FlightRulesKind.vfr => Duration.zero,
+  FlightRulesKind.ifr => block == null || block.isNegative ? null : block,
+  FlightRulesKind.mixed =>
+    instrumentMinutes == null ? null : Duration(minutes: instrumentMinutes),
+};
+
+/// Zenith Soar: how [cloud] flying time is stored, as flight rules and
+/// instrument minutes (what the logbook reads back): VFR without any, IFR
+/// when it is the whole [block] time, Y with its minutes otherwise.
+(String, int?) cloudFlyingRules(Duration? cloud, Duration? block) {
+  if (cloud == null || cloud <= Duration.zero) return ('VFR', null);
+  if (block != null && block > Duration.zero && cloud >= block) {
+    return ('IFR', block.inMinutes);
+  }
+  return ('Y', cloud.inMinutes);
+}

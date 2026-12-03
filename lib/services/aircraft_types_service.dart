@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 
+import '../core/app_info.dart';
 import '../models/sync_progress.dart';
 import 'database.dart';
 import 'network.dart';
@@ -14,7 +15,12 @@ class AircraftTypesService {
   AircraftTypesService(this.database);
   final logger = Logger("Aircraft Types Service");
   final LogbookDatabase database;
-  final String icaoTypesUrl = const String.fromEnvironment("ICAO_TYPES_URL");
+
+  /// Zenith downloads the ICAO list, Zenith Soar its own list of sailplanes
+  /// and motorgliders (see [parseAndSync]).
+  final String typesUrl = isSoarFlavor
+      ? const String.fromEnvironment("SOAR_TYPES_URL")
+      : const String.fromEnvironment("ICAO_TYPES_URL");
 
   // Share of the progress bar given to the download; saving gets the rest.
   static const _downloadEnd = 0.8;
@@ -54,10 +60,8 @@ class AircraftTypesService {
     );
     try {
       await repairOrphanedAircraft(database);
-      final stat = database.select(database.icaoAircrafts);
-      stat.where((val) => val.userInserted.equals(false));
-      stat.limit(1);
-      if (!forceDownload && await stat.getSingleOrNull() != null) {
+      await addMissingGenericTypes(database);
+      if (!forceDownload && await isPopulated(database, soar: isSoarFlavor)) {
         logger.info("Types Database is already populated, not downloading.");
         _setProgress(SyncPhase.idle);
         return;
@@ -71,7 +75,7 @@ class AircraftTypesService {
       // Decoding and mapping run in the background isolate too: the list
       // is large and runs at startup, while the UI is animating.
       final count = await database.computeWithDatabase(
-        computation: (db) => _parseAndSync(db, json),
+        computation: (db) => parseAndSync(db, json),
         connect: LogbookDatabase.new,
       );
       logger.info("Successfully synced $count aircraft types.");
@@ -90,17 +94,23 @@ class AircraftTypesService {
     }
   }
 
-  /// Downloads the ICAO list, reporting byte-level progress.
+  /// Downloads the types list, reporting byte-level progress.
   Future<String> _download() async {
+    if (typesUrl.isEmpty) {
+      throw StateError(
+        'No aircraft types URL: build with '
+        '--dart-define=${isSoarFlavor ? 'SOAR' : 'ICAO'}_TYPES_URL=...',
+      );
+    }
     final client = http.Client();
     try {
-      final uri = Uri.parse(icaoTypesUrl);
+      final uri = Uri.parse(typesUrl);
       final response = await client
           .send(http.Request('GET', uri))
           .withTimeout();
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw http.ClientException(
-          'ICAO types download failed (${response.statusCode})',
+          'Aircraft types download failed (${response.statusCode})',
           uri,
         );
       }
@@ -131,36 +141,248 @@ class AircraftTypesService {
 
   static String _mb(int bytes) => (bytes / (1024 * 1024)).toStringAsFixed(1);
 
-  /// Runs in a background isolate: decodes the downloaded ICAO list and
-  /// merges it into the table. Returns how many types were synced.
-  static Future<int> _parseAndSync(LogbookDatabase db, String json) async {
-    final List<dynamic> icaoAircrafts = jsonDecode(json) as List<dynamic>;
+  /// Manufacturer of the generic GLID and GLIM types.
+  static const _generic = 'Generic';
 
-    final companions = icaoAircrafts.map((val) {
-      return IcaoAircraftsCompanion.insert(
-        modelFullName: val["ModelFullName"] as String,
-        designator: val["Designator"] as String,
-        wakeTurbolenceCategory: _mapWakeTurbulenceCategory(
-          val['WTC'] as String?,
-        ),
-        wakeTurbolenceGroup: _mapWakeTurbulenceGroup(val['WTG'] as String?),
-        manufacturer: val["ManufacturerCode"] as String,
-        description: _mapAircraftDescription(
-          val['AircraftDescription'] as String?,
-        ),
-        engineCount: int.tryParse(val["EngineCount"] as String) ?? 0,
-        engineType: _mapEngineType(val["EngineType"] as String?),
-        userInserted: const Value(false),
-      );
-    }).toList();
-    if (companions.isEmpty) {
+  /// The types that come from a download: not the pilot's own, nor the
+  /// generic ones that are always there. In Soar, only sailplanes and
+  /// motorgliders: a Soar install that downloaded the ICAO list before Soar
+  /// had its own list downloads again (see also [isPopulated]).
+  @visibleForTesting
+  static Expression<bool> downloadedTypeFilter(
+    $IcaoAircraftsTable t, {
+    required bool soar,
+  }) {
+    final downloaded =
+        t.userInserted.equals(false) & t.manufacturer.equals(_generic).not();
+    return soar
+        ? downloaded &
+              t.description.isInValues(const [
+                AircraftDescription.glider,
+                AircraftDescription.motorglider,
+              ])
+        : downloaded;
+  }
+
+  /// Whether the list was already downloaded, so [loadData] can skip it. In
+  /// Soar the TMGs must be there too: a Soar list synced before they were
+  /// told apart downloads again.
+  @visibleForTesting
+  static Future<bool> isPopulated(
+    LogbookDatabase db, {
+    required bool soar,
+  }) async {
+    Future<bool> any(Expression<bool> Function($IcaoAircraftsTable) where) =>
+        (db.select(db.icaoAircrafts)
+              ..where(where)
+              ..limit(1))
+            .getSingleOrNull()
+            .then((row) => row != null);
+    if (!await any((t) => downloadedTypeFilter(t, soar: soar))) return false;
+    if (!soar) return true;
+    return any(
+      (t) =>
+          t.userInserted.equals(false) &
+          t.description.equalsValue(AircraftDescription.landplane) &
+          t.designator.isIn(_soarTmgs.values.map((tmg) => tmg.$1)),
+    );
+  }
+
+  /// Runs in a background isolate: decodes the downloaded list (Soar's in
+  /// Soar, else ICAO's) and merges it into the table, with the generic glider
+  /// types. Returns how many types were synced.
+  @visibleForTesting
+  static Future<int> parseAndSync(
+    LogbookDatabase db,
+    String json, {
+    bool soar = isSoarFlavor,
+  }) async {
+    final List<dynamic> downloaded = jsonDecode(json) as List<dynamic>;
+    // Checked before adding the generic types, which are always there.
+    if (downloaded.isEmpty) {
       // Never wipe the local list because of an empty response.
-      throw StateError('ICAO types download returned no aircraft types');
+      throw StateError('Types download returned no aircraft types');
     }
+    final companions = [
+      if (soar)
+        ...downloaded.map(_soarType).nonNulls
+      else
+        ...downloaded.map(_icaoType),
+      ..._genericTypes(),
+    ];
 
     await syncTypes(db, companions);
     return companions.length;
   }
+
+  /// One entry of the ICAO list.
+  static IcaoAircraftsCompanion _icaoType(
+    dynamic val,
+  ) => IcaoAircraftsCompanion.insert(
+    modelFullName: val["ModelFullName"] as String,
+    designator: val["Designator"] as String,
+    wakeTurbolenceCategory: _mapWakeTurbulenceCategory(val['WTC'] as String?),
+    wakeTurbolenceGroup: _mapWakeTurbulenceGroup(val['WTG'] as String?),
+    manufacturer: val["ManufacturerCode"] as String,
+    description: _mapAircraftDescription(val['AircraftDescription'] as String?),
+    engineCount: int.tryParse(val["EngineCount"] as String) ?? 0,
+    engineType: _mapEngineType(val["EngineType"] as String?),
+    userInserted: const Value(false),
+  );
+
+  /// The TMGs in Soar's list, by its id, with their ICAO Doc 8643
+  /// designator and manufacturer. Soar's list calls them MG like every other
+  /// motorglider (the IS 28 M even GL); these have a fixed engine and
+  /// propeller, so they are TMGs, which Doc 8643 lists as single piston
+  /// landplanes (L1P, WTC L). Those Doc 8643 has no designator for get
+  /// [_tmgDesignator]. A propeller that only folds or feathers counts as
+  /// fixed: it doesn't retract into the airframe.
+  ///
+  /// shortcut: hand-made from Soar's list; a TMG added to it later is a GLIM
+  /// until listed here. The Stemmes stay GLIM: their propeller retracts and
+  /// Doc 8643 has no designator for them.
+  static const _soarTmgs = {
+    223: ('AS14', 'SCHLEICHER'), // ASK 14
+    310: ('AS16', 'SCHLEICHER'), // ASK 16
+    330: ('AV68', 'ALPLA'), // Samburo AVo68-R
+    174: (_tmgDesignator, 'AMS-FLIGHT'), // Carat
+    324: ('DIMO', 'HOFFMANN'), // Dimona
+    326: ('DIMO', 'HOFFMANN'), // H36 Dimona
+    327: ('DIMO', 'DIAMOND'), // HK36 Super Dimona
+    760: (_tmgDesignator, 'EEL'), // ULF-2
+    325: ('G109', 'GROB'), // G 109
+    321: ('G109', 'GROB'), // G 109 B
+    630: (_tmgDesignator, 'HFL'), // Stratos 300
+    // Doc 8643 has the IS-28M2 only; the M1 has no designator of its own.
+    313: ('IS28', 'ICA'), // IS 28 M
+    685: ('L13S', 'AEROTECHNIK'), // L-13SE Vivat
+    245: (_tmgDesignator, 'TECHNOFLUG'), // Piccolo
+    306: ('PISI', 'PIPISTREL'), // Pipistrel Sinus
+    243: ('RF4', 'SPORTAVIA-PUTZER'), // RF 4
+    319: ('RF5', 'SPORTAVIA-PUTZER'), // RF-5
+    308: ('RF5', 'SPORTAVIA-PUTZER'), // RF-5B
+    572: ('RF5', 'SPORTAVIA-PUTZER'), // RF 5 B
+    307: ('RF10', 'FOURNIER'), // RF-10
+    696: ('RF10', 'AEROMOT'), // AMT-200 Super Ximango
+    717: ('SF25', 'SCHEIBE'), // SF 25A Falke
+    331: ('SF25', 'SCHEIBE'), // SF 25B Falke
+    329: ('SF25', 'SCHEIBE'), // SF 25C-S Falke 76
+    328: ('SF25', 'SCHEIBE'), // SF 25 C 2000
+    320: ('SF25', 'SCHEIBE'), // SF 25 E
+    309: ('SF28', 'SCHEIBE'), // SF 28 A
+    228: ('SF31', 'SPORTAVIA-PUTZER'), // SFS 31
+    533: ('SF36', 'SCHEIBE'), // SF 36
+    645: ('UF13', 'DISTAR'), // SunDancer DF-13
+    644: ('UF13', 'DISTAR'), // SunDancer DF-15
+    316: ('SZ45', 'SZD'), // SZD-45 Ogar
+    323: ('TFUN', 'VALENTIN'), // Taifun 17e
+    598: ('U15', 'PHOENIX AIR'), // Phoenix
+    227: ('UF13', 'URBAN'), // Lambada UFM-13
+    217: ('UF13', 'URBAN'), // Lambada UFM-15
+    687: ('XNOS', 'SONEX'), // Sonex Xenos
+  };
+
+  /// Designator of a [_soarTmgs] TMG that has none in ICAO Doc 8643.
+  static const _tmgDesignator = 'TMG';
+
+  /// One entry of Soar's list: `{"id": 1, "name": "ASK 21", "kind": "GL",
+  /// ...}`, kind GL (glider), MG (motorglider) or FG (glider with an
+  /// electric sustainer, FES or RES). Null for an entry that can't be read.
+  /// A TMG ([_soarTmgs]) gets its ICAO designator, or TMG; the list has none
+  /// for the others, so a sailplane is GLID and a motorglider GLIM (ICAO Doc
+  /// 8643 special designators).
+  ///
+  /// shortcut: non-TMG MG engines are taken to be pistons; switch to the
+  /// list's own data if it ever tells them apart.
+  static IcaoAircraftsCompanion? _soarType(dynamic val) {
+    if (val case {'name': final String name, 'kind': final String kind}) {
+      // By id alone: the list's kind isn't always right (the IS 28 M is GL).
+      final tmg = _soarTmgs[val['id']];
+      if (tmg case (final designator, final manufacturer)) {
+        return IcaoAircraftsCompanion.insert(
+          modelFullName: name,
+          designator: designator,
+          wakeTurbolenceCategory: WakeTurbulenceCategory.L,
+          wakeTurbolenceGroup: WakeTurbulenceGroup.G,
+          manufacturer: manufacturer,
+          description: AircraftDescription.landplane,
+          engineCount: 1,
+          engineType: EngineType.piston,
+          userInserted: const Value(false),
+        );
+      }
+      final (label, engineType) = switch (kind) {
+        'GL' => ('Glider', EngineType.none),
+        'MG' => ('Motorglider', EngineType.piston),
+        'FG' => ('Electric sustainer', EngineType.electric),
+        _ => (null, null),
+      };
+      if (label == null || engineType == null) return null;
+      final glider = engineType == EngineType.none;
+      return IcaoAircraftsCompanion.insert(
+        modelFullName: name,
+        designator: glider ? 'GLID' : 'GLIM',
+        wakeTurbolenceCategory: WakeTurbulenceCategory.Z,
+        wakeTurbolenceGroup: WakeTurbulenceGroup.Z,
+        // The list names no manufacturer: the type cards show the kind.
+        manufacturer: label,
+        description: glider
+            ? AircraftDescription.glider
+            : AircraftDescription.motorglider,
+        engineCount: glider ? 0 : 1,
+        engineType: engineType,
+        userInserted: const Value(false),
+      );
+    }
+    return null;
+  }
+
+  /// Adds GLID and GLIM to a list downloaded before they were part of every
+  /// sync, which [loadData] doesn't download again.
+  @visibleForTesting
+  static Future<void> addMissingGenericTypes(LogbookDatabase db) async {
+    for (final type in _genericTypes()) {
+      final found =
+          await (db.select(db.icaoAircrafts)
+                ..where(
+                  (t) =>
+                      t.designator.equals(type.designator.value) &
+                      t.manufacturer.equals(_generic) &
+                      t.userInserted.equals(false),
+                )
+                ..limit(1))
+              .getSingleOrNull();
+      if (found == null) await db.into(db.icaoAircrafts).insert(type);
+    }
+  }
+
+  /// ICAO Doc 8643 lists no gliders: GLID (glider) and GLIM (motorglider,
+  /// retractable engine or folding/retractable propeller) are the generic
+  /// designators, so they are added to every sync, in both flavors.
+  static List<IcaoAircraftsCompanion> _genericTypes() => [
+    IcaoAircraftsCompanion.insert(
+      modelFullName: 'Glider',
+      designator: 'GLID',
+      wakeTurbolenceCategory: WakeTurbulenceCategory.Z,
+      wakeTurbolenceGroup: WakeTurbulenceGroup.Z,
+      manufacturer: _generic,
+      description: AircraftDescription.glider,
+      engineCount: 0,
+      engineType: EngineType.none,
+      userInserted: const Value(false),
+    ),
+    IcaoAircraftsCompanion.insert(
+      modelFullName: 'Motorglider',
+      designator: 'GLIM',
+      wakeTurbolenceCategory: WakeTurbulenceCategory.Z,
+      wakeTurbolenceGroup: WakeTurbulenceGroup.Z,
+      manufacturer: _generic,
+      description: AircraftDescription.motorglider,
+      engineCount: 1,
+      engineType: EngineType.piston,
+      userInserted: const Value(false),
+    ),
+  ];
 
   /// Merges a freshly downloaded ICAO list into the table without changing
   /// the id of any type that is still listed, because aircraft point to

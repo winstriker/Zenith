@@ -160,3 +160,24 @@ final currencySettingsProvider =
     NotifierProvider<CurrencySettingsNotifier, CurrencySettings>(
       CurrencySettingsNotifier.new,
     );
+
+/// Zenith Soar: whether the flight form offers only the launch methods the
+/// pilot holds privileges for (SFCL.155(a)). Off by default: students log
+/// the methods they're training on.
+class HideUnprivilegedLaunchesNotifier extends Notifier<bool> {
+  static const prefsKey = 'hide_unprivileged_launch_methods';
+
+  @override
+  bool build() =>
+      ref.read(sharedPreferencesProvider).getBool(prefsKey) ?? false;
+
+  Future<void> set(bool value) async {
+    state = value;
+    await ref.read(sharedPreferencesProvider).setBool(prefsKey, value);
+  }
+}
+
+final hideUnprivilegedLaunchesProvider =
+    NotifierProvider<HideUnprivilegedLaunchesNotifier, bool>(
+      HideUnprivilegedLaunchesNotifier.new,
+    );

@@ -94,6 +94,82 @@ void main() {
     expect(state().isProficiencyCheck, isFalse);
   });
 
+  test('a revalidation flight is a dual flight with an instructor', () {
+    const instructor = CrewMember(
+      person: Person(syncId: 'test', id: 1, name: 'Anna', surname: 'Verdi'),
+      role: CrewRole.ins,
+    );
+    notifier().setRevalidationFlight(true);
+    // PIC, no instructor: the box doesn't apply.
+    expect(state().canBeRevalidationFlight, isFalse);
+    expect(state().isRevalidationFlight, isFalse);
+
+    notifier()
+      ..setPilotRole(CrewRole.dual)
+      ..addCrewMember(instructor);
+    expect(state().canBeRevalidationFlight, isTrue);
+    expect(state().isRevalidationFlight, isTrue);
+
+    notifier().setRevalidationFlight(false);
+    expect(state().isRevalidationFlight, isFalse);
+
+    // The instructor gone: not saved, whatever the box says.
+    notifier()
+      ..setRevalidationFlight(true)
+      ..removeCrewMember(0);
+    expect(state().isRevalidationFlight, isFalse);
+  });
+
+  group('Zenith Soar', () {
+    test('keeps the launch method and aerobatic flag', () {
+      expect(state().launchMethod, isNull);
+      expect(state().aerobatic, isFalse);
+      notifier()
+        ..setLaunchMethod(LaunchMethod.winch)
+        ..setAerobatic(true);
+      expect(state().launchMethod, LaunchMethod.winch);
+      expect(state().aerobatic, isTrue);
+      // A TMG clears it.
+      notifier().setLaunchMethod(null);
+      expect(state().launchMethod, isNull);
+    });
+
+    test('keeps the tows', () {
+      expect((state().sailplaneTows, state().bannerTows), (0, 0));
+      notifier()
+        ..setSailplaneTows(3)
+        ..setBannerTows(1);
+      expect((state().sailplaneTows, state().bannerTows), (3, 1));
+    });
+
+    test('cloud flying is stored as flight rules, and read back', () {
+      const block = Duration(minutes: 90);
+      expect(cloudFlyingRules(null, block), ('VFR', null));
+      expect(cloudFlyingRules(Duration.zero, block), ('VFR', null));
+      expect(cloudFlyingRules(const Duration(minutes: 20), block), ('Y', 20));
+      expect(cloudFlyingRules(block, block), ('IFR', 90));
+      // Without a block time it can't be the whole flight.
+      expect(cloudFlyingRules(block, null), ('Y', 90));
+
+      expect(cloudTimeOf('VFR', null, block), Duration.zero);
+      expect(cloudTimeOf(null, null, block), Duration.zero);
+      expect(cloudTimeOf('IFR', 90, block), block);
+      expect(cloudTimeOf('Y', 20, block), const Duration(minutes: 20));
+    });
+
+    test('the cloud time typed in is a split of the flight', () {
+      notifier().setCloudTime(const Duration(minutes: 30));
+      expect(state().cloudTime, const Duration(minutes: 30));
+      expect(state().isValid, isTrue);
+      notifier().setCloudTime(const Duration(minutes: 120));
+      expect(state().isValid, isFalse);
+      notifier().setCloudTime(null);
+      expect(state().flightRules, 'VFR');
+      expect(state().instrumentMinutes, isNull);
+      expect(state().cloudTime, Duration.zero);
+    });
+  });
+
   group('simulator sessions', () {
     const sim = SimulatorWithStats(
       simulator: Simulator(syncId: 'test', id: 1, kind: SimulatorKind.ffs),

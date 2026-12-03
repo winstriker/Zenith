@@ -42,4 +42,37 @@ void main() {
   test('a damaged column reads as empty', () {
     expect(PreviousTotals.converter.fromSql('not json'), PreviousTotals.empty);
   });
+
+  test('Soar columns and launches round trip through JSON', () {
+    final totals = const PreviousTotals()
+        .withTime(LogbookTimeField.aerobatic, const Duration(hours: 2))
+        .withTime(LogbookTimeField.examiner, const Duration(hours: 30))
+        .withTime(LogbookTimeField.tmg, const Duration(hours: 12))
+        .withLaunches('AT', 120)
+        .withLaunches('WL', 340);
+    final back = PreviousTotals.converter.fromSql(
+      PreviousTotals.converter.toSql(totals),
+    );
+    expect(back, totals);
+    expect(back.launchesOf('WL'), 340);
+    expect(back.launchesOf('BL'), 0);
+    expect(totals.withLaunches('AT', 0).launches, {'WL': 340});
+  });
+
+  test('totals saved before Soar still read, without launches', () {
+    final old = PreviousTotals.converter.fromSql(
+      '{"times": {"total": 600, "pic": 300}, "dayLandings": 40}',
+    );
+    expect(old.time(LogbookTimeField.total), const Duration(hours: 10));
+    expect(old.dayLandings, 40);
+    expect(old.launches, isEmpty);
+    expect(old.toJson().containsKey('launches'), isFalse);
+  });
+
+  test('unknown launch columns or bad counts are dropped', () {
+    final totals = PreviousTotals.fromJson({
+      'launches': {'AT': 5, 'XX': 3, 'WL': -1, 'SL': 'many'},
+    });
+    expect(totals.launches, {'AT': 5});
+  });
 }

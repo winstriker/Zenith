@@ -1,3 +1,4 @@
+import '../core/app_info.dart';
 import '../services/database.dart';
 import 'crew_rules.dart';
 
@@ -25,6 +26,7 @@ class LogbookEntry {
     required this.remarks,
     required this.dayLandings,
     required this.nightLandings,
+    required this.launches,
   });
 
   /// [selfPicName] goes in the PIC NAME column when the pilot is the PIC
@@ -34,6 +36,7 @@ class LogbookEntry {
     List<CrewMember> crew = const [],
     String selfPicName = 'SELF',
     LogbookOverrides? overrides,
+    bool soar = isSoarFlavor,
   }) {
     final f = flight.flight;
     final applied = overrides ?? f.logbookOverrides ?? LogbookOverrides.empty;
@@ -58,6 +61,7 @@ class LogbookEntry {
         ),
         dayLandings: 0,
         nightLandings: 0,
+        launches: const {},
       );
     }
 
@@ -91,6 +95,9 @@ class LogbookEntry {
             : Duration(minutes: f.instrumentMinutes!),
       ),
     };
+    // AMC1 SFCL.050(a)(2)(vi): every landing ends one launch of the
+    // flight's launch method.
+    final launchCount = (f.dayLandings ?? 0) + (f.nightLandings ?? 0);
 
     return LogbookEntry._(
       computed: {
@@ -102,14 +109,24 @@ class LogbookEntry {
           f.nightMinutes == null ? null : Duration(minutes: f.nightMinutes!),
         ),
         LogbookTimeField.ifr: ifr,
-        // An instructor is the PIC as well: their time goes in both columns.
-        LogbookTimeField.pic: logbook.function == PilotFunction.instructor
-            ? total
-            : function(PilotFunction.pic),
+        // An instructor or an examiner is the PIC as well: their time goes
+        // in both columns (AMC1 SFCL.050(b)(1)(iii), (iv)). The FCL logbook
+        // has no examiner column: there it's PIC time only, as before.
+        LogbookTimeField.pic: switch (logbook.function) {
+          PilotFunction.instructor || PilotFunction.examiner => total,
+          _ => function(PilotFunction.pic),
+        },
         LogbookTimeField.picus: Duration.zero,
         LogbookTimeField.coPilot: function(PilotFunction.coPilot),
         LogbookTimeField.dual: function(PilotFunction.dual),
         LogbookTimeField.instructor: function(PilotFunction.instructor),
+        LogbookTimeField.examiner: function(PilotFunction.examiner),
+        // AMC1 SFCL.050(a)(2)(ix): aerobatic is an operational condition.
+        LogbookTimeField.aerobatic: f.aerobatic ? total : Duration.zero,
+        LogbookTimeField.tmg:
+            flight.aircraftWithStats?.aircraftClass == AircraftClass.tmg
+            ? total
+            : Duration.zero,
         LogbookTimeField.fstd: Duration.zero,
       },
       overrides: applied,
@@ -128,11 +145,19 @@ class LogbookEntry {
                 (flight.aircraftWithStats?.aircraftClass?.isClassRating ??
                     false),
           ),
-          ..._functionRemarks(selfRole, crew, f.proficiencyCheck),
+          ..._functionRemarks(selfRole, crew, f, soar: soar),
+          // The logbook has no tow column: the remarks keep the count
+          // SFCL.205(f) asks for.
+          ?_tows(f.sailplaneTows, 'sailplane'),
+          ?_tows(f.bannerTows, 'banner'),
         ],
       ),
       dayLandings: f.dayLandings ?? 0,
       nightLandings: f.nightLandings ?? 0,
+      launches: {
+        if (f.launchMethod case final m? when launchCount > 0)
+          m.abbreviation: launchCount,
+      },
     );
   }
 
@@ -150,6 +175,11 @@ class LogbookEntry {
         ...automatic,
         if (remarks?.trim() case final r? when r.isNotEmpty) r,
       ].join('. ');
+
+  /// "3 sailplane tows", "1 banner tow"; null without any.
+  static String? _tows(int? count, String what) => count == null || count < 1
+      ? null
+      : '$count $what tow${count == 1 ? '' : 's'}';
 
   static Person? _single(List<CrewMember> crew, CrewRole role) {
     final matches = crew.where((m) => m.role == role).toList();
@@ -181,13 +211,15 @@ class LogbookEntry {
   }
 
   /// AMC1 FCL.050(i)(10)(iii), (iv) and (vi): who certifies PICUS and SPIC
-  /// time, the instructor of a dual flight (needed for SEP, TMG and
-  /// single-engine helicopter revalidations and LAPL recency), and CRCP.
+  /// time, the instructor of a dual flight that is part of an SEP, TMG or
+  /// single-engine helicopter revalidation or of LAPL recency (as the pilot
+  /// marked it: [Flight.revalidationFlight]), and CRCP.
   static List<String> _functionRemarks(
     CrewRole selfRole,
     List<CrewMember> crew,
-    bool proficiencyCheck,
-  ) => switch (selfRole) {
+    Flight f, {
+    required bool soar,
+  }) => switch (selfRole) {
     CrewRole.picus => [
       if (_single(crew, CrewRole.pic) case final pic?)
         'PICUS, PIC ${pic.fullName}',
@@ -197,7 +229,9 @@ class LogbookEntry {
           case final ins?)
         'SPIC, instructor ${ins.fullName}',
     ],
-    CrewRole.dual when !proficiencyCheck => [
+    // Part-SFCL asks for no such remark (AMC1 SFCL.050): the instructor is
+    // already in the PIC name column.
+    CrewRole.dual when f.revalidationFlight && !f.proficiencyCheck && !soar => [
       if (_single(crew, CrewRole.ins) case final ins?)
         'Instructor ${ins.fullName}',
     ],
@@ -212,7 +246,8 @@ class LogbookEntry {
 
   /// The remarks typed for the flight, after the entries the logbook should
   /// always have (AMC1 FCL.050(i)(10)): checks and their examiner, who
-  /// certifies PICUS and SPIC time, the instructor of dual flights, CRCP.
+  /// certifies PICUS and SPIC time, the instructor of revalidation and
+  /// recency dual flights, CRCP.
   /// They can't be overridden.
   final String remarks;
 
@@ -220,6 +255,10 @@ class LogbookEntry {
   /// simulator session, whose landings only count for recent experience.
   final int dayLandings;
   final int nightLandings;
+
+  /// One launch per landing, in the launch method's logbook column
+  /// ('AT', 'WL', 'SL', 'BL'). Not overridable.
+  final Map<String, int> launches;
 
   Duration time(LogbookTimeField field) =>
       overrides.times[field] ?? computed[field]!;
