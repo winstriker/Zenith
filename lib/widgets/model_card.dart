@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_info.dart';
 import '../core/spacing.dart';
 import '../services/database.dart';
 import 'aircraft_details_card.dart';
@@ -22,6 +23,10 @@ class ModelCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final soarSailplane =
+        isSoarFlavor &&
+        (aircraft?.description == AircraftDescription.glider ||
+            aircraft?.description == AircraftDescription.motorglider);
 
     final card = BaseCard(
       onTap: onTap,
@@ -82,16 +87,29 @@ class ModelCard extends StatelessWidget {
                             backgroundColor: cs.secondaryContainer,
                             textColor: cs.onSecondaryContainer,
                           ),
-                          const SizedBox(width: 6),
-                          InfoChip(
-                            label:
-                                'Wake: ${aircraft!.wakeTurbolenceCategory.name}/${aircraft!.wakeTurbolenceGroup.name}',
-                          ),
-                          const SizedBox(width: 6),
-                          InfoChip(
-                            label:
-                                '${aircraft!.engineCount}x ${aircraft!.engineType.name.capitalize()}',
-                          ),
+                          // Sailplanes have no wake category: seats instead.
+                          if (!soarSailplane) ...[
+                            const SizedBox(width: 6),
+                            InfoChip(
+                              label:
+                                  'Wake: ${aircraft!.wakeTurbolenceCategory.name}/${aircraft!.wakeTurbolenceGroup.name}',
+                            ),
+                          ] else if (aircraft!.seats case final seats?) ...[
+                            const SizedBox(width: 6),
+                            InfoChip(
+                              label: seats == 1 ? '1 seat' : '$seats seats',
+                            ),
+                          ],
+                          // A pure glider has no engines.
+                          if (!soarSailplane ||
+                              aircraft!.description !=
+                                  AircraftDescription.glider) ...[
+                            const SizedBox(width: 6),
+                            InfoChip(
+                              label:
+                                  '${aircraft!.engineCount}x ${aircraft!.engineType.name.capitalize()}',
+                            ),
+                          ],
                         ],
                       ),
                     ],
