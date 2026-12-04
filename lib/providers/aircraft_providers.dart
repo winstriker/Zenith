@@ -31,12 +31,17 @@ final aircraftWithStatsByIdStreamProvider = StreamProvider.autoDispose
           ref.watch(aircraftRepositoryProvider).watchAircraftWithStats(id),
     );
 
-/// The latest flights flown with an aircraft.
-final flightsForAircraftStreamProvider = StreamProvider.autoDispose
-    .family<List<FlightWithStats>, int>(
-      (ref, id) =>
-          ref.watch(flightRepositoryProvider).watchFlightsForAircraft(id),
-    );
+/// Which part of an aircraft's flights a paged list shows.
+typedef AircraftFlightsPageKey = ({int aircraftId, int limit});
+
+/// The newest `limit` flights flown with an aircraft. Lists load older
+/// flights by asking a bigger `limit`.
+final aircraftFlightsPageProvider = StreamProvider.autoDispose
+    .family<List<FlightWithStats>, AircraftFlightsPageKey>((ref, key) {
+      return ref
+          .watch(flightRepositoryProvider)
+          .watchFlightsForAircraft(key.aircraftId, limit: key.limit);
+    });
 
 /// Every ICAO aircraft type, by manufacturer and model.
 final icaoAircraftsStreamProvider = StreamProvider<List<IcaoAircraft>>((ref) {

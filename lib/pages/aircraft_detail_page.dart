@@ -11,19 +11,39 @@ import '../widgets/aircraft_details_card.dart';
 import '../widgets/aircraft_photo_view.dart';
 import '../widgets/flight_card.dart';
 import '../widgets/full_screen_image.dart';
+import '../widgets/load_more.dart';
 import '../widgets/speed_dial_fab.dart';
 import 'aircraft_form_page.dart';
 import 'aircraft_logbook_page.dart';
 import 'flight_detail_page.dart';
 
-class AircraftDetailPage extends ConsumerWidget {
+/// An aircraft with its details and the flights flown with it, older ones
+/// loading as the page is scrolled to its end.
+class AircraftDetailPage extends ConsumerStatefulWidget {
   const AircraftDetailPage({super.key, required this.aircraftId});
   final int aircraftId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AircraftDetailPage> createState() => _AircraftDetailPageState();
+}
+
+class _AircraftDetailPageState extends ConsumerState<AircraftDetailPage> {
+  /// How many flights the list asks for; grows as it is scrolled.
+  int _limit = loadMorePageSize;
+
+  /// The last flights loaded, shown while older ones load.
+  List<FlightWithStats>? _flights;
+
+  @override
+  Widget build(BuildContext context) {
+    final aircraftId = widget.aircraftId;
     final aircraft = ref.watch(aircraftWithStatsByIdStreamProvider(aircraftId));
-    final flights = ref.watch(flightsForAircraftStreamProvider(aircraftId));
+    final page = ref.watch(
+      aircraftFlightsPageProvider((aircraftId: aircraftId, limit: _limit)),
+    );
+    if (page.hasValue) _flights = page.value;
+    final flights = _flights;
+    final hasMore = flights != null && flights.length >= _limit;
     return aircraft.when(
       data: (aircraft) {
         if (aircraft == null) {
@@ -72,82 +92,101 @@ class AircraftDetailPage extends ConsumerWidget {
                 ),
               ),
             ),
-            body: CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      const cardOverlap = 48.0;
-                      final photoHeight =
-                          constraints.maxWidth / aircraftPhotoAspectRatio;
-                      final cardTop = photoHeight - cardOverlap;
-                      return Stack(
-                        children: [
-                          GestureDetector(
-                            onTap: photo == null
-                                ? null
-                                : () => showFullScreenImage(
-                                    context,
-                                    title: aircraft.tailNumber,
-                                    caption: photo.isOnline
-                                        ? AircraftPhotoCredit(photo: photo)
-                                        : null,
-                                    SizedBox.expand(
-                                      child: AircraftPhotoView(
-                                        photo: photo,
-                                        fit: BoxFit.contain,
-                                        placeholder: const SizedBox.shrink(),
+            body: LoadMoreScrollView(
+              hasMore: hasMore,
+              loading: !page.hasValue,
+              onLoadMore: () => setState(() => _limit += loadMorePageSize),
+              builder: (context, controller) => CustomScrollView(
+                controller: controller,
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        const cardOverlap = 48.0;
+                        final photoHeight =
+                            constraints.maxWidth / aircraftPhotoAspectRatio;
+                        final cardTop = photoHeight - cardOverlap;
+                        return Stack(
+                          children: [
+                            GestureDetector(
+                              onTap: photo == null
+                                  ? null
+                                  : () => showFullScreenImage(
+                                      context,
+                                      title: aircraft.tailNumber,
+                                      caption: photo.isOnline
+                                          ? AircraftPhotoCredit(photo: photo)
+                                          : null,
+                                      SizedBox.expand(
+                                        child: AircraftPhotoView(
+                                          photo: photo,
+                                          fit: BoxFit.contain,
+                                          placeholder: const SizedBox.shrink(),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                            child: SizedBox(
-                              height: photoHeight,
-                              width: double.infinity,
-                              child: AircraftPhotoView(
-                                photo: photo,
-                                placeholder: const AircraftHeaderGradient(),
+                              child: SizedBox(
+                                height: photoHeight,
+                                width: double.infinity,
+                                child: AircraftPhotoView(
+                                  photo: photo,
+                                  placeholder: const AircraftHeaderGradient(),
+                                ),
                               ),
                             ),
-                          ),
-                          // Above the part of the photo the details card
-                          // covers.
-                          if (photo != null && photo.isOnline)
-                            Positioned(
-                              top: cardTop - 26,
-                              left: 16,
-                              right: 16,
-                              child: Align(
-                                alignment: Alignment.centerRight,
-                                child: AircraftPhotoCredit(photo: photo),
+                            // Above the part of the photo the details card
+                            // covers.
+                            if (photo != null && photo.isOnline)
+                              Positioned(
+                                top: cardTop - 26,
+                                left: 16,
+                                right: 16,
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: AircraftPhotoCredit(photo: photo),
+                                ),
+                              ),
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(16, cardTop, 16, 16),
+                              child: AircraftDetailsCard(
+                                aircraft: aircraft,
+                                useOuterPadding: false,
                               ),
                             ),
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(16, cardTop, 16, 16),
-                            child: AircraftDetailsCard(
-                              aircraft: aircraft,
-                              useOuterPadding: false,
-                            ),
-                          ),
-                        ],
-                      );
-                    },
+                          ],
+                        );
+                      },
+                    ),
                   ),
-                ),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
-                    child: Text(
-                      'Flights',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
+                      child: Text(
+                        'Flights',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                flights.when(
-                  data: (flights) {
-                    if (flights.isEmpty) {
-                      return SliverToBoxAdapter(
+                  ...switch (flights) {
+                    null when page.hasError => const [
+                      SliverToBoxAdapter(
+                        child: Text(
+                          "Error while loading flights for this aircraft!",
+                        ),
+                      ),
+                    ],
+                    null => const [
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(vertical: 40),
+                          child: Center(child: CircularProgressIndicator()),
+                        ),
+                      ),
+                    ],
+                    [] => [
+                      SliverToBoxAdapter(
                         child: Center(
                           child: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 40),
@@ -171,50 +210,35 @@ class AircraftDetailPage extends ConsumerWidget {
                             ),
                           ),
                         ),
-                      );
-                    } else {
-                      return SliverList(
-                        delegate: SliverChildBuilderDelegate((context, index) {
-                          if (index >= flights.length) {
-                            return const Padding(
-                              padding: EdgeInsets.all(16),
-                              child: Center(child: CircularProgressIndicator()),
-                            );
-                          }
-                          return FlightCard(
-                            flight: flights[index],
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                AppPageRoute<void>(
-                                  builder: (_) => FlightDetailPage(
-                                    flightId: flights[index].flight.id,
-                                  ),
-                                ),
-                              );
-                            },
-                          );
-                        }, childCount: flights.length),
-                      );
-                    }
-                  },
-                  error: (e, _) {
-                    return const SliverToBoxAdapter(
-                      child: Text(
-                        "Error while loading flights for this aircraft!",
                       ),
-                    );
-                  },
-                  loading: () {
-                    return const SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 40),
-                        child: Center(child: CircularProgressIndicator()),
+                    ],
+                    final list => [
+                      SliverList.builder(
+                        itemCount: list.length,
+                        itemBuilder: (context, index) => FlightCard(
+                          flight: list[index],
+                          onTap: () => Navigator.push(
+                            context,
+                            AppPageRoute<void>(
+                              builder: (_) => FlightDetailPage(
+                                flightId: list[index].flight.id,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                    );
+                      if (hasMore)
+                        const SliverToBoxAdapter(child: LoadMoreIndicator()),
+                    ],
                   },
-                ),
-              ],
+                  // Keeps the last flight clear of the FABs.
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: 96 + MediaQuery.paddingOf(context).bottom,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );

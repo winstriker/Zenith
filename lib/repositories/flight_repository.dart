@@ -112,13 +112,11 @@ class FlightRepository {
   /// The flights flown with an aircraft, newest first.
   Stream<List<FlightWithStats>> watchFlightsForAircraft(
     int aircraftId, {
-    int limit = 5,
-    int offset = 0,
+    required int limit,
   }) {
     return _watchFlights(
       where: _database.flights.aircraftId.equals(aircraftId),
       limit: limit,
-      offset: offset,
     );
   }
 

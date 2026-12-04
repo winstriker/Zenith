@@ -163,7 +163,12 @@ class _AirportDetailPageState extends ConsumerState<AirportDetailPage> {
                 ..._flightSlivers(context, page, flights),
                 if (hasMore)
                   const SliverToBoxAdapter(child: LoadMoreIndicator()),
-                const SliverToBoxAdapter(child: SizedBox(height: 96)),
+                // Keeps the last flight clear of the FABs.
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: 96 + MediaQuery.paddingOf(context).bottom,
+                  ),
+                ),
               ],
             ),
           ),
