@@ -158,15 +158,24 @@ class _AdsbTrackEditorPageState extends ConsumerState<AdsbTrackEditorPage> {
                   const MapAttribution(),
                   PolylineLayer(
                     polylines: [
+                      // Styled as in the replay: the whole track muted, the
+                      // kept part in full, both edged to stand out on any map.
                       Polyline(
                         points: _path,
                         strokeWidth: 3,
-                        color: cs.primary.withValues(alpha: 0.25),
+                        color: Color.alphaBlend(
+                          cs.primary.withValues(alpha: 0.5),
+                          cs.surface,
+                        ),
+                        borderStrokeWidth: 1.5,
+                        borderColor: cs.surface.withValues(alpha: 0.7),
                       ),
                       Polyline(
                         points: _path.sublist(_first, _last + 1),
                         strokeWidth: 4,
                         color: cs.primary,
+                        borderStrokeWidth: 2,
+                        borderColor: cs.surface,
                       ),
                     ],
                   ),

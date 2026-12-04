@@ -510,7 +510,15 @@ class _FlightMapCardState extends ConsumerState<_FlightMapCard> {
           if (_path.length >= 2)
             PolylineLayer(
               polylines: [
-                Polyline(points: _path, strokeWidth: 3, color: cs.primary),
+                // Edged in the surface color to stand out on any map, as in
+                // the replay.
+                Polyline(
+                  points: _path,
+                  strokeWidth: 3,
+                  color: cs.primary,
+                  borderStrokeWidth: 2,
+                  borderColor: cs.surface,
+                ),
               ],
             ),
           FlightRouteLayer(flight: flight, path: _path),

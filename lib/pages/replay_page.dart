@@ -389,10 +389,17 @@ class _ReplayPageState extends ConsumerState<ReplayPage>
               if (_pathPoints.length >= 2)
                 PolylineLayer(
                   polylines: [
+                    // Opaque, so its edge doesn't show through it, and edged
+                    // in the surface color to stand out on any map.
                     Polyline(
                       points: _pathPoints,
                       strokeWidth: 3,
-                      color: cs.primary.withValues(alpha: 0.25),
+                      color: Color.alphaBlend(
+                        cs.primary.withValues(alpha: 0.5),
+                        cs.surface,
+                      ),
+                      borderStrokeWidth: 1.5,
+                      borderColor: cs.surface.withValues(alpha: 0.7),
                     ),
                   ],
                 ),
@@ -416,6 +423,8 @@ class _ReplayPageState extends ConsumerState<ReplayPage>
                               points: trail,
                               strokeWidth: 4,
                               color: cs.primary,
+                              borderStrokeWidth: 2,
+                              borderColor: cs.surface,
                             ),
                           ],
                         ),

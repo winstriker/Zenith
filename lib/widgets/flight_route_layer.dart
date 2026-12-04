@@ -1,7 +1,11 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../core/app_info.dart';
 import '../core/app_page_route.dart';
 import '../core/theme.dart';
 import '../pages/airport_detail_page.dart';
@@ -93,7 +97,13 @@ class FlightRouteLayer extends StatelessWidget {
         if (line.isNotEmpty)
           PolylineLayer(
             polylines: [
-              Polyline(points: line, strokeWidth: 3, color: cs.primary),
+              Polyline(
+                points: line,
+                strokeWidth: 3,
+                color: cs.primary,
+                borderStrokeWidth: 2,
+                borderColor: cs.surface,
+              ),
             ],
           ),
         MarkerLayer(
@@ -168,30 +178,104 @@ class PlaneMarker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Container(
-      width: 48,
-      height: 48,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: cs.primary,
-        boxShadow: [
-          BoxShadow(
-            color: cs.primary.withValues(alpha: 0.6),
-            blurRadius: 12,
-            spreadRadius: 2,
-          ),
-          BoxShadow(
-            color: cs.shadow.withValues(alpha: 0.3),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      alignment: Alignment.center,
+    // An outline in the surface color, which the primary contrasts with in
+    // every theme, sets the plane apart from whatever map is under it.
+    const outline = 1.5;
+    return Center(
       child: Transform.rotate(
         angle: headingDeg * pi / 180,
-        child: Icon(Icons.flight, color: cs.onPrimary, size: 28),
+        child: isSoarFlavor
+            ? _Glider(
+                body: cs.primary,
+                outline: cs.surface,
+                shadow: cs.shadow.withValues(alpha: 0.5),
+              )
+            : Icon(
+                Icons.flight,
+                color: cs.primary,
+                size: 40,
+                shadows: [
+                  for (var i = 0; i < 8; i++)
+                    Shadow(
+                      color: cs.surface,
+                      offset: Offset.fromDirection(i * pi / 4, outline),
+                    ),
+                  Shadow(
+                    color: cs.shadow.withValues(alpha: 0.5),
+                    blurRadius: 6,
+                  ),
+                ],
+              ),
       ),
     );
   }
+}
+
+/// The glider of `assets/icons/glider.svg`, in the theme's colors, over a
+/// soft shadow.
+class _Glider extends StatelessWidget {
+  const _Glider({
+    required this.body,
+    required this.outline,
+    required this.shadow,
+  });
+
+  static const _asset = 'assets/icons/glider.svg';
+  static const _size = 44.0;
+
+  final Color body;
+  final Color outline;
+  final Color shadow;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        ImageFiltered(
+          imageFilter: ImageFilter.blur(sigmaX: 3, sigmaY: 3),
+          child: SvgPicture.asset(
+            _asset,
+            width: _size,
+            height: _size,
+            colorFilter: ColorFilter.mode(shadow, BlendMode.srcIn),
+          ),
+        ),
+        SvgPicture(
+          SvgAssetLoader(
+            _asset,
+            colorMapper: _GliderColors(body: body, outline: outline),
+          ),
+          width: _size,
+          height: _size,
+        ),
+      ],
+    );
+  }
+}
+
+/// Swaps the placeholder colors of the glider's SVG for the theme's.
+class _GliderColors extends ColorMapper {
+  const _GliderColors({required this.body, required this.outline});
+
+  final Color body;
+  final Color outline;
+
+  @override
+  Color substitute(
+    String? id,
+    String elementName,
+    String attributeName,
+    Color color,
+  ) => switch (color.toARGB32()) {
+    0xFF000000 => body,
+    0xFFFFFFFF => outline,
+    _ => color,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is _GliderColors && other.body == body && other.outline == outline;
+
+  @override
+  int get hashCode => Object.hash(body, outline);
 }
