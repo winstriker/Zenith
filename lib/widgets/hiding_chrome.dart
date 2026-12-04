@@ -1,37 +1,62 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/navigation_provider.dart';
 
 /// For the top-level tabs: hides the navigation bar and the FABs (see
-/// [bottomChromeVisibleProvider]) while the user scrolls [child] down, and
-/// shows them as soon as they scroll back up.
-class HideChromeOnScroll extends ConsumerWidget {
+/// [bottomChromeVisibleProvider]) once the content of [child] has moved
+/// [_threshold] down, and shows them once it has moved that much back up, as
+/// Material's hide-on-scroll bars do. They stay as they are when the
+/// scrolling stops, and always come back at the top of the content.
+class HideChromeOnScroll extends ConsumerStatefulWidget {
   const HideChromeOnScroll({super.key, required this.child});
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return NotificationListener<UserScrollNotification>(
-      onNotification: (notification) {
-        // Only the page's own scroll view, not e.g. a horizontal chip row.
-        if (notification.depth != 0 ||
-            notification.metrics.axis != Axis.vertical) {
-          return false;
-        }
-        final chrome = ref.read(bottomChromeVisibleProvider.notifier);
-        switch (notification.direction) {
-          case ScrollDirection.reverse:
-            chrome.hide();
-          case ScrollDirection.forward:
-            chrome.show();
-          case ScrollDirection.idle:
-            break;
-        }
-        return false;
-      },
-      child: child,
+  ConsumerState<HideChromeOnScroll> createState() => _HideChromeOnScrollState();
+}
+
+class _HideChromeOnScrollState extends ConsumerState<HideChromeOnScroll> {
+  /// How far the content must move one way before the bar follows, so tiny
+  /// jitters of the finger don't toggle it.
+  static const _threshold = 24.0;
+
+  /// Distance moved in the current direction: positive down, negative up.
+  double _travel = 0;
+
+  bool _onScroll(ScrollUpdateNotification notification) {
+    final metrics = notification.metrics;
+    // Only the page's own scroll view, not e.g. a horizontal chip row.
+    if (notification.depth != 0 || metrics.axis != Axis.vertical) return false;
+    final chrome = ref.read(bottomChromeVisibleProvider.notifier);
+
+    if (metrics.pixels <= metrics.minScrollExtent) {
+      _travel = 0;
+      chrome.show();
+      return false;
+    }
+    // Ignore the overscroll bounce past the bottom edge.
+    if (metrics.pixels > metrics.maxScrollExtent) return false;
+
+    final delta = notification.scrollDelta ?? 0;
+    if (delta == 0) return false;
+    // Restart counting whenever the direction changes.
+    if (delta.sign != _travel.sign) _travel = 0;
+    _travel += delta;
+
+    if (_travel > _threshold) {
+      chrome.hide();
+    } else if (_travel < -_threshold) {
+      chrome.show();
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<ScrollUpdateNotification>(
+      onNotification: _onScroll,
+      child: widget.child,
     );
   }
 }
