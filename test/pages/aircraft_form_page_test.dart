@@ -32,6 +32,7 @@ String _jetApi(String reg, String model, int photos) => jsonEncode({
 void main() {
   late LogbookDatabase db;
   late Directory root;
+  late int p28a;
   late int c172;
   late int a320;
 
@@ -98,7 +99,9 @@ void main() {
     );
 
     // Type ids must not line up with aircraft ids.
-    await db.into(db.icaoAircrafts).insert(type('P28A', 'PIPER', 'PA-28-161'));
+    p28a = await db
+        .into(db.icaoAircrafts)
+        .insert(type('P28A', 'PIPER', 'PA-28-161'));
     c172 = await db
         .into(db.icaoAircrafts)
         .insert(type('C172', 'CESSNA', '172 Skyhawk'));
@@ -131,7 +134,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> openForm(WidgetTester tester, {AircraftWithStats? edit}) async {
+  Future<void> openForm(
+    WidgetTester tester, {
+    AircraftWithStats? edit,
+    String? tail,
+    String? typeName,
+  }) async {
     // The 3:2 photo header follows the width: on the default 800x600 test
     // surface it is 533 high, and with the photo strip it pushes the form
     // below the fold, where finders don't look. A taller surface keeps the
@@ -174,7 +182,11 @@ void main() {
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute<bool>(
-                    builder: (_) => AircraftFormPage(aircraft: edit),
+                    builder: (_) => AircraftFormPage(
+                      aircraft: edit,
+                      initialTailNumber: tail,
+                      initialTypeName: typeName,
+                    ),
                   ),
                 ),
                 child: const Text('open'),
@@ -236,6 +248,16 @@ void main() {
     expect(saved.photoCredit, 'Photographer 1');
     expect(saved.photoFile, isNull);
     expect(root.listSync(), isEmpty);
+  });
+
+  testWidgets('an imported type of an exact name outlasts the lookup', (
+    tester,
+  ) async {
+    // The lookup of I-ABCD finds a 172.
+    await openForm(tester, tail: 'I-ABCD', typeName: 'pa-28-161');
+    expect(find.text('PA-28-161'), findsOneWidget);
+    await save(tester, 'Add');
+    expect((await aircraft(tester)).single.icaoAircraft, p28a);
   });
 
   testWidgets('another JetPhotos photo can be chosen, or none', (tester) async {

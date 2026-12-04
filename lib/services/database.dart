@@ -388,6 +388,9 @@ class IcaoAircrafts extends Table {
   IntColumn get engineCount => integer()();
   TextColumn get engineType => textEnum<EngineType>()();
   BoolColumn get userInserted => boolean().withDefault(const Constant(false))();
+
+  /// 1 or 2; only Soar's list says, null for every other type.
+  IntColumn get seats => integer().nullable()();
 }
 
 /// A pilot licence held by the user.
@@ -792,6 +795,7 @@ abstract class AircraftWithStatss extends View {
           icaoAircrafts.wakeTurbolenceCategory,
           icaoAircrafts.wakeTurbolenceGroup,
           icaoAircrafts.userInserted,
+          icaoAircrafts.seats,
           dayLandings,
           nightLandings,
           flightCount,
@@ -889,6 +893,7 @@ extension ToIcaoAircraft on AircraftWithStats {
       engineCount: engineCount,
       engineType: engineType,
       userInserted: userInserted,
+      seats: seats,
     );
   }
 }
@@ -927,7 +932,7 @@ class LogbookDatabase extends _$LogbookDatabase {
   static LogbookDatabase? _instance;
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -947,6 +952,11 @@ class LogbookDatabase extends _$LogbookDatabase {
       }
       if (from < 3) {
         await m.addColumn(flights, flights.revalidationFlight);
+      }
+      if (from < 4) {
+        await m.addColumn(icaoAircrafts, icaoAircrafts.seats);
+        // AircraftWithStats now selects seats.
+        await m.recreateAllViews();
       }
     },
   );

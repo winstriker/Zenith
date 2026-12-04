@@ -3884,6 +3884,15 @@ class $IcaoAircraftsTable extends IcaoAircrafts
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _seatsMeta = const VerificationMeta('seats');
+  @override
+  late final GeneratedColumn<int> seats = GeneratedColumn<int>(
+    'seats',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3896,6 +3905,7 @@ class $IcaoAircraftsTable extends IcaoAircrafts
     engineCount,
     engineType,
     userInserted,
+    seats,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3962,6 +3972,12 @@ class $IcaoAircraftsTable extends IcaoAircrafts
         ),
       );
     }
+    if (data.containsKey('seats')) {
+      context.handle(
+        _seatsMeta,
+        seats.isAcceptableOrUnknown(data['seats']!, _seatsMeta),
+      );
+    }
     return context;
   }
 
@@ -4022,6 +4038,10 @@ class $IcaoAircraftsTable extends IcaoAircrafts
         DriftSqlType.bool,
         data['${effectivePrefix}user_inserted'],
       )!,
+      seats: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}seats'],
+      ),
     );
   }
 
@@ -4058,6 +4078,9 @@ class IcaoAircraft extends DataClass implements Insertable<IcaoAircraft> {
   final int engineCount;
   final EngineType engineType;
   final bool userInserted;
+
+  /// 1 or 2; only Soar's list says, null for every other type.
+  final int? seats;
   const IcaoAircraft({
     required this.id,
     required this.modelFullName,
@@ -4069,6 +4092,7 @@ class IcaoAircraft extends DataClass implements Insertable<IcaoAircraft> {
     required this.engineCount,
     required this.engineType,
     required this.userInserted,
+    this.seats,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4103,6 +4127,9 @@ class IcaoAircraft extends DataClass implements Insertable<IcaoAircraft> {
       );
     }
     map['user_inserted'] = Variable<bool>(userInserted);
+    if (!nullToAbsent || seats != null) {
+      map['seats'] = Variable<int>(seats);
+    }
     return map;
   }
 
@@ -4118,6 +4145,9 @@ class IcaoAircraft extends DataClass implements Insertable<IcaoAircraft> {
       engineCount: Value(engineCount),
       engineType: Value(engineType),
       userInserted: Value(userInserted),
+      seats: seats == null && nullToAbsent
+          ? const Value.absent()
+          : Value(seats),
     );
   }
 
@@ -4146,6 +4176,7 @@ class IcaoAircraft extends DataClass implements Insertable<IcaoAircraft> {
         serializer.fromJson<String>(json['engineType']),
       ),
       userInserted: serializer.fromJson<bool>(json['userInserted']),
+      seats: serializer.fromJson<int?>(json['seats']),
     );
   }
   @override
@@ -4174,6 +4205,7 @@ class IcaoAircraft extends DataClass implements Insertable<IcaoAircraft> {
         $IcaoAircraftsTable.$converterengineType.toJson(engineType),
       ),
       'userInserted': serializer.toJson<bool>(userInserted),
+      'seats': serializer.toJson<int?>(seats),
     };
   }
 
@@ -4188,6 +4220,7 @@ class IcaoAircraft extends DataClass implements Insertable<IcaoAircraft> {
     int? engineCount,
     EngineType? engineType,
     bool? userInserted,
+    Value<int?> seats = const Value.absent(),
   }) => IcaoAircraft(
     id: id ?? this.id,
     modelFullName: modelFullName ?? this.modelFullName,
@@ -4200,6 +4233,7 @@ class IcaoAircraft extends DataClass implements Insertable<IcaoAircraft> {
     engineCount: engineCount ?? this.engineCount,
     engineType: engineType ?? this.engineType,
     userInserted: userInserted ?? this.userInserted,
+    seats: seats.present ? seats.value : this.seats,
   );
   IcaoAircraft copyWithCompanion(IcaoAircraftsCompanion data) {
     return IcaoAircraft(
@@ -4231,6 +4265,7 @@ class IcaoAircraft extends DataClass implements Insertable<IcaoAircraft> {
       userInserted: data.userInserted.present
           ? data.userInserted.value
           : this.userInserted,
+      seats: data.seats.present ? data.seats.value : this.seats,
     );
   }
 
@@ -4246,7 +4281,8 @@ class IcaoAircraft extends DataClass implements Insertable<IcaoAircraft> {
           ..write('description: $description, ')
           ..write('engineCount: $engineCount, ')
           ..write('engineType: $engineType, ')
-          ..write('userInserted: $userInserted')
+          ..write('userInserted: $userInserted, ')
+          ..write('seats: $seats')
           ..write(')'))
         .toString();
   }
@@ -4263,6 +4299,7 @@ class IcaoAircraft extends DataClass implements Insertable<IcaoAircraft> {
     engineCount,
     engineType,
     userInserted,
+    seats,
   );
   @override
   bool operator ==(Object other) =>
@@ -4277,7 +4314,8 @@ class IcaoAircraft extends DataClass implements Insertable<IcaoAircraft> {
           other.description == this.description &&
           other.engineCount == this.engineCount &&
           other.engineType == this.engineType &&
-          other.userInserted == this.userInserted);
+          other.userInserted == this.userInserted &&
+          other.seats == this.seats);
 }
 
 class IcaoAircraftsCompanion extends UpdateCompanion<IcaoAircraft> {
@@ -4291,6 +4329,7 @@ class IcaoAircraftsCompanion extends UpdateCompanion<IcaoAircraft> {
   final Value<int> engineCount;
   final Value<EngineType> engineType;
   final Value<bool> userInserted;
+  final Value<int?> seats;
   const IcaoAircraftsCompanion({
     this.id = const Value.absent(),
     this.modelFullName = const Value.absent(),
@@ -4302,6 +4341,7 @@ class IcaoAircraftsCompanion extends UpdateCompanion<IcaoAircraft> {
     this.engineCount = const Value.absent(),
     this.engineType = const Value.absent(),
     this.userInserted = const Value.absent(),
+    this.seats = const Value.absent(),
   });
   IcaoAircraftsCompanion.insert({
     this.id = const Value.absent(),
@@ -4314,6 +4354,7 @@ class IcaoAircraftsCompanion extends UpdateCompanion<IcaoAircraft> {
     required int engineCount,
     required EngineType engineType,
     this.userInserted = const Value.absent(),
+    this.seats = const Value.absent(),
   }) : modelFullName = Value(modelFullName),
        designator = Value(designator),
        wakeTurbolenceCategory = Value(wakeTurbolenceCategory),
@@ -4333,6 +4374,7 @@ class IcaoAircraftsCompanion extends UpdateCompanion<IcaoAircraft> {
     Expression<int>? engineCount,
     Expression<String>? engineType,
     Expression<bool>? userInserted,
+    Expression<int>? seats,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -4347,6 +4389,7 @@ class IcaoAircraftsCompanion extends UpdateCompanion<IcaoAircraft> {
       if (engineCount != null) 'engine_count': engineCount,
       if (engineType != null) 'engine_type': engineType,
       if (userInserted != null) 'user_inserted': userInserted,
+      if (seats != null) 'seats': seats,
     });
   }
 
@@ -4361,6 +4404,7 @@ class IcaoAircraftsCompanion extends UpdateCompanion<IcaoAircraft> {
     Value<int>? engineCount,
     Value<EngineType>? engineType,
     Value<bool>? userInserted,
+    Value<int?>? seats,
   }) {
     return IcaoAircraftsCompanion(
       id: id ?? this.id,
@@ -4374,6 +4418,7 @@ class IcaoAircraftsCompanion extends UpdateCompanion<IcaoAircraft> {
       engineCount: engineCount ?? this.engineCount,
       engineType: engineType ?? this.engineType,
       userInserted: userInserted ?? this.userInserted,
+      seats: seats ?? this.seats,
     );
   }
 
@@ -4422,6 +4467,9 @@ class IcaoAircraftsCompanion extends UpdateCompanion<IcaoAircraft> {
     if (userInserted.present) {
       map['user_inserted'] = Variable<bool>(userInserted.value);
     }
+    if (seats.present) {
+      map['seats'] = Variable<int>(seats.value);
+    }
     return map;
   }
 
@@ -4437,7 +4485,8 @@ class IcaoAircraftsCompanion extends UpdateCompanion<IcaoAircraft> {
           ..write('description: $description, ')
           ..write('engineCount: $engineCount, ')
           ..write('engineType: $engineType, ')
-          ..write('userInserted: $userInserted')
+          ..write('userInserted: $userInserted, ')
+          ..write('seats: $seats')
           ..write(')'))
         .toString();
   }
@@ -11068,6 +11117,7 @@ class AircraftWithStats extends DataClass {
   final WakeTurbulenceCategory wakeTurbolenceCategory;
   final WakeTurbulenceGroup wakeTurbolenceGroup;
   final bool userInserted;
+  final int? seats;
   final int? dayLandings;
   final int? nightLandings;
   final int? flightCount;
@@ -11095,6 +11145,7 @@ class AircraftWithStats extends DataClass {
     required this.wakeTurbolenceCategory,
     required this.wakeTurbolenceGroup,
     required this.userInserted,
+    this.seats,
     this.dayLandings,
     this.nightLandings,
     this.flightCount,
@@ -11141,6 +11192,7 @@ class AircraftWithStats extends DataClass {
       wakeTurbolenceGroup: $IcaoAircraftsTable.$converterwakeTurbolenceGroup
           .fromJson(serializer.fromJson<String>(json['wakeTurbolenceGroup'])),
       userInserted: serializer.fromJson<bool>(json['userInserted']),
+      seats: serializer.fromJson<int?>(json['seats']),
       dayLandings: serializer.fromJson<int?>(json['dayLandings']),
       nightLandings: serializer.fromJson<int?>(json['nightLandings']),
       flightCount: serializer.fromJson<int?>(json['flightCount']),
@@ -11187,6 +11239,7 @@ class AircraftWithStats extends DataClass {
         ),
       ),
       'userInserted': serializer.toJson<bool>(userInserted),
+      'seats': serializer.toJson<int?>(seats),
       'dayLandings': serializer.toJson<int?>(dayLandings),
       'nightLandings': serializer.toJson<int?>(nightLandings),
       'flightCount': serializer.toJson<int?>(flightCount),
@@ -11217,6 +11270,7 @@ class AircraftWithStats extends DataClass {
     WakeTurbulenceCategory? wakeTurbolenceCategory,
     WakeTurbulenceGroup? wakeTurbolenceGroup,
     bool? userInserted,
+    Value<int?> seats = const Value.absent(),
     Value<int?> dayLandings = const Value.absent(),
     Value<int?> nightLandings = const Value.absent(),
     Value<int?> flightCount = const Value.absent(),
@@ -11251,6 +11305,7 @@ class AircraftWithStats extends DataClass {
         wakeTurbolenceCategory ?? this.wakeTurbolenceCategory,
     wakeTurbolenceGroup: wakeTurbolenceGroup ?? this.wakeTurbolenceGroup,
     userInserted: userInserted ?? this.userInserted,
+    seats: seats.present ? seats.value : this.seats,
     dayLandings: dayLandings.present ? dayLandings.value : this.dayLandings,
     nightLandings: nightLandings.present
         ? nightLandings.value
@@ -11285,6 +11340,7 @@ class AircraftWithStats extends DataClass {
           ..write('wakeTurbolenceCategory: $wakeTurbolenceCategory, ')
           ..write('wakeTurbolenceGroup: $wakeTurbolenceGroup, ')
           ..write('userInserted: $userInserted, ')
+          ..write('seats: $seats, ')
           ..write('dayLandings: $dayLandings, ')
           ..write('nightLandings: $nightLandings, ')
           ..write('flightCount: $flightCount, ')
@@ -11317,6 +11373,7 @@ class AircraftWithStats extends DataClass {
     wakeTurbolenceCategory,
     wakeTurbolenceGroup,
     userInserted,
+    seats,
     dayLandings,
     nightLandings,
     flightCount,
@@ -11348,6 +11405,7 @@ class AircraftWithStats extends DataClass {
           other.wakeTurbolenceCategory == this.wakeTurbolenceCategory &&
           other.wakeTurbolenceGroup == this.wakeTurbolenceGroup &&
           other.userInserted == this.userInserted &&
+          other.seats == this.seats &&
           other.dayLandings == this.dayLandings &&
           other.nightLandings == this.nightLandings &&
           other.flightCount == this.flightCount &&
@@ -11389,6 +11447,7 @@ class $AircraftWithStatssView
     wakeTurbolenceCategory,
     wakeTurbolenceGroup,
     userInserted,
+    seats,
     dayLandings,
     nightLandings,
     flightCount,
@@ -11507,6 +11566,10 @@ class $AircraftWithStatssView
         DriftSqlType.bool,
         data['${effectivePrefix}user_inserted'],
       )!,
+      seats: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}seats'],
+      ),
       dayLandings: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}day_landings'],
@@ -11697,6 +11760,13 @@ class $AircraftWithStatssView
     defaultConstraints: GeneratedColumn.constraintIsAlways(
       'CHECK ("user_inserted" IN (0, 1))',
     ),
+  );
+  late final GeneratedColumn<int> seats = GeneratedColumn<int>(
+    'seats',
+    aliasedName,
+    true,
+    generatedAs: GeneratedAs(icaoAircrafts.seats, false),
+    type: DriftSqlType.int,
   );
   late final GeneratedColumn<int> dayLandings = GeneratedColumn<int>(
     'day_landings',
@@ -15433,6 +15503,7 @@ typedef $$IcaoAircraftsTableCreateCompanionBuilder =
       required int engineCount,
       required EngineType engineType,
       Value<bool> userInserted,
+      Value<int?> seats,
     });
 typedef $$IcaoAircraftsTableUpdateCompanionBuilder =
     IcaoAircraftsCompanion Function({
@@ -15446,6 +15517,7 @@ typedef $$IcaoAircraftsTableUpdateCompanionBuilder =
       Value<int> engineCount,
       Value<EngineType> engineType,
       Value<bool> userInserted,
+      Value<int?> seats,
     });
 
 final class $$IcaoAircraftsTableReferences
@@ -15569,6 +15641,11 @@ class $$IcaoAircraftsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<int> get seats => $composableBuilder(
+    column: $table.seats,
+    builder: (column) => ColumnFilters(column),
+  );
+
   Expression<bool> aircraftsRefs(
     Expression<bool> Function($$AircraftsTableFilterComposer f) f,
   ) {
@@ -15678,6 +15755,11 @@ class $$IcaoAircraftsTableOrderingComposer
     column: $table.userInserted,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get seats => $composableBuilder(
+    column: $table.seats,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$IcaoAircraftsTableAnnotationComposer
@@ -15740,6 +15822,9 @@ class $$IcaoAircraftsTableAnnotationComposer
     column: $table.userInserted,
     builder: (column) => column,
   );
+
+  GeneratedColumn<int> get seats =>
+      $composableBuilder(column: $table.seats, builder: (column) => column);
 
   Expression<T> aircraftsRefs<T extends Object>(
     Expression<T> Function($$AircraftsTableAnnotationComposer a) f,
@@ -15834,6 +15919,7 @@ class $$IcaoAircraftsTableTableManager
                 Value<int> engineCount = const Value.absent(),
                 Value<EngineType> engineType = const Value.absent(),
                 Value<bool> userInserted = const Value.absent(),
+                Value<int?> seats = const Value.absent(),
               }) => IcaoAircraftsCompanion(
                 id: id,
                 modelFullName: modelFullName,
@@ -15845,6 +15931,7 @@ class $$IcaoAircraftsTableTableManager
                 engineCount: engineCount,
                 engineType: engineType,
                 userInserted: userInserted,
+                seats: seats,
               ),
           createCompanionCallback:
               ({
@@ -15858,6 +15945,7 @@ class $$IcaoAircraftsTableTableManager
                 required int engineCount,
                 required EngineType engineType,
                 Value<bool> userInserted = const Value.absent(),
+                Value<int?> seats = const Value.absent(),
               }) => IcaoAircraftsCompanion.insert(
                 id: id,
                 modelFullName: modelFullName,
@@ -15869,6 +15957,7 @@ class $$IcaoAircraftsTableTableManager
                 engineCount: engineCount,
                 engineType: engineType,
                 userInserted: userInserted,
+                seats: seats,
               ),
           withReferenceMapper: (p0) => p0
               .map(

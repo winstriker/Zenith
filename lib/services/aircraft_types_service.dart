@@ -165,8 +165,8 @@ class AircraftTypesService {
   }
 
   /// Whether the list was already downloaded, so [loadData] can skip it. In
-  /// Soar the TMGs must be there too: a Soar list synced before they were
-  /// told apart downloads again.
+  /// Soar the TMGs must be there too, with their seats: a Soar list synced
+  /// before either downloads again.
   @visibleForTesting
   static Future<bool> isPopulated(
     LogbookDatabase db, {
@@ -184,7 +184,8 @@ class AircraftTypesService {
       (t) =>
           t.userInserted.equals(false) &
           t.description.equalsValue(AircraftDescription.landplane) &
-          t.designator.isIn(_soarTmgs.values.map((tmg) => tmg.$1)),
+          t.designator.isIn(_soarTmgs.values.map((tmg) => tmg.$1)) &
+          t.seats.isNotNull(),
     );
   }
 
@@ -285,9 +286,10 @@ class AircraftTypesService {
   /// Designator of a [_soarTmgs] TMG that has none in ICAO Doc 8643.
   static const _tmgDesignator = 'TMG';
 
-  /// One entry of Soar's list: `{"id": 1, "name": "ASK 21", "kind": "GL",
-  /// ...}`, kind GL (glider), MG (motorglider) or FG (glider with an
-  /// electric sustainer, FES or RES). Null for an entry that can't be read.
+  /// One entry of Soar's list: `{"id": 1, "name": "ASK 21", "manufacturer":
+  /// "Alexander Schleicher", "kind": "GL", "double_seater": true, ...}`, kind
+  /// GL (glider), MG (motorglider) or FG (glider with an electric sustainer,
+  /// FES or RES). Null for an entry that can't be read.
   /// A TMG ([_soarTmgs]) gets its ICAO designator, or TMG; the list has none
   /// for the others, so a sailplane is GLID and a motorglider GLIM (ICAO Doc
   /// 8643 special designators).
@@ -296,6 +298,11 @@ class AircraftTypesService {
   /// list's own data if it ever tells them apart.
   static IcaoAircraftsCompanion? _soarType(dynamic val) {
     if (val case {'name': final String name, 'kind': final String kind}) {
+      final seats = switch (val['double_seater']) {
+        true => 2,
+        false => 1,
+        _ => null,
+      };
       // By id alone: the list's kind isn't always right (the IS 28 M is GL).
       final tmg = _soarTmgs[val['id']];
       if (tmg case (final designator, final manufacturer)) {
@@ -309,6 +316,7 @@ class AircraftTypesService {
           engineCount: 1,
           engineType: EngineType.piston,
           userInserted: const Value(false),
+          seats: Value(seats),
         );
       }
       final (label, engineType) = switch (kind) {
@@ -324,14 +332,18 @@ class AircraftTypesService {
         designator: glider ? 'GLID' : 'GLIM',
         wakeTurbolenceCategory: WakeTurbulenceCategory.Z,
         wakeTurbolenceGroup: WakeTurbulenceGroup.Z,
-        // The list names no manufacturer: the type cards show the kind.
-        manufacturer: label,
+        manufacturer: switch (val['manufacturer']) {
+          final String m when m.trim().isNotEmpty => m.trim(),
+          // Unnamed: the type cards show the kind instead.
+          _ => label,
+        },
         description: glider
             ? AircraftDescription.glider
             : AircraftDescription.motorglider,
         engineCount: glider ? 0 : 1,
         engineType: engineType,
         userInserted: const Value(false),
+        seats: Value(seats),
       );
     }
     return null;

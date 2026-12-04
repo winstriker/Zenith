@@ -188,7 +188,8 @@ void main() {
 
     test('Soar reads its own list of sailplanes and motorgliders', () async {
       const soarList =
-          '[{"id": 1, "name": "ASK 21", "kind": "GL", "sc_class": "CL"},'
+          '[{"id": 1, "name": "ASK 21", "manufacturer": "Alexander Schleicher",'
+          ' "kind": "GL", "sc_class": "CL", "double_seater": true},'
           '{"id": 2, "name": "SF 25 C 2000", "kind": "MG"},'
           '{"id": 3, "name": "Discus 2cFES 18m", "kind": "FG"},'
           '{"id": 4, "name": "Odd one", "kind": "XX"}]';
@@ -204,8 +205,13 @@ void main() {
       expect(ask.designator, 'GLID');
       expect(ask.description, AircraftDescription.glider);
       expect(ask.engineType, EngineType.none);
+      expect(ask.manufacturer, 'Alexander Schleicher');
+      expect(ask.seats, 2);
       final falke = await named('SF 25 C 2000');
       expect(falke.designator, 'GLIM');
+      // No manufacturer or seats in the entry: the kind, unknown seats.
+      expect(falke.manufacturer, 'Motorglider');
+      expect(falke.seats, isNull);
       expect(falke.description, AircraftDescription.motorglider);
       expect(falke.engineType, EngineType.piston);
       expect((await named('Discus 2cFES 18m')).engineType, EngineType.electric);
@@ -246,7 +252,7 @@ void main() {
       expect(lark.description, AircraftDescription.landplane);
     });
 
-    test('a Soar list without TMGs downloads again', () async {
+    test('a Soar list without TMGs or seats downloads again', () async {
       await AircraftTypesService.parseAndSync(
         db,
         '[{"id": 1, "name": "ASK 21", "kind": "GL"}]',
@@ -259,6 +265,14 @@ void main() {
         db,
         '[{"id": 1, "name": "ASK 21", "kind": "GL"},'
         '{"id": 325, "name": "G 109", "kind": "MG"}]',
+        soar: true,
+      );
+      expect(await AircraftTypesService.isPopulated(db, soar: true), isFalse);
+
+      await AircraftTypesService.parseAndSync(
+        db,
+        '[{"id": 1, "name": "ASK 21", "kind": "GL"},'
+        '{"id": 325, "name": "G 109", "kind": "MG", "double_seater": true}]',
         soar: true,
       );
       expect(await AircraftTypesService.isPopulated(db, soar: true), isTrue);
