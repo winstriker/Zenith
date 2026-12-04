@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_info.dart';
 import '../core/app_page_route.dart';
 import '../repositories/aircraft_repository.dart';
 import '../repositories/simulator_repository.dart';
@@ -54,7 +55,7 @@ class _AircraftsPageState extends ConsumerState<AircraftsPage> {
       _Fleet.aircraft => AircraftListScaffold(
         key: const ValueKey(_Fleet.aircraft),
         title: 'My Aircraft',
-        header: header,
+        header: isSoarFlavor ? null : header,
         onTap: _showAircraft,
         onLongPress: _confirmDeleteAircraft,
       ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/app_info.dart';
 import '../core/app_page_route.dart';
 import '../core/theme.dart';
 import '../providers/aircraft_providers.dart';
@@ -251,17 +252,19 @@ class _HomeFabs extends ConsumerWidget {
     final cs = Theme.of(context).colorScheme;
     return SpeedDialFab(
       actions: [
-        SpeedDialAction(
-          heroTag: 'simulatorFab',
-          icon: simulatorIcon,
-          label: 'Log simulator session',
-          onPressed: () => Navigator.push(
-            context,
-            AppPageRoute<void>(
-              builder: (_) => const FlightFormPage(simulator: true),
+        if (!isSoarFlavor) ...[
+          SpeedDialAction(
+            heroTag: 'simulatorFab',
+            icon: simulatorIcon,
+            label: 'Log simulator session',
+            onPressed: () => Navigator.push(
+              context,
+              AppPageRoute<void>(
+                builder: (_) => const FlightFormPage(simulator: true),
+              ),
             ),
           ),
-        ),
+        ],
         SpeedDialAction(
           heroTag: 'adsbFab',
           icon: Icons.settings_input_antenna,
