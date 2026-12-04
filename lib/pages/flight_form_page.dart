@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../core/app_info.dart';
 import '../core/app_page_route.dart';
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../models/currency.dart' show LicenceWithRatings;
 import '../providers/airport_providers.dart';
@@ -309,7 +310,7 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
         : null;
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',

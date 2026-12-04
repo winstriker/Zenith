@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../services/network.dart';
 import '../widgets/empty_state.dart';
@@ -40,7 +41,7 @@ class LegalPage extends ConsumerWidget {
     final text = ref.watch(_legalDocProvider(url));
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',

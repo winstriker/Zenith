@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/app_page_route.dart';
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../core/spacing.dart';
 import '../providers/aircraft_providers.dart';
@@ -31,7 +32,7 @@ class AircraftTypeDetailPage extends ConsumerWidget {
     final aircraft = ref.watch(aircraftsOfTypeProvider(type.id));
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',
@@ -73,7 +74,7 @@ class AircraftTypeDetailPage extends ConsumerWidget {
               child: Container(
                 padding: EdgeInsets.fromLTRB(
                   16,
-                  MediaQuery.paddingOf(context).top + 72,
+                  closeFabTopOf(context) + 72,
                   16,
                   24,
                 ),

@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/app_page_route.dart';
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../core/theme.dart';
 import '../models/sync_progress.dart';
@@ -185,7 +186,7 @@ class _BackupSettingsPageState extends ConsumerState<BackupSettingsPage>
         ref.watch(backupControllerProvider).value ?? const BackupState();
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',
@@ -643,7 +644,7 @@ class _BackupDestinationPageState extends ConsumerState<_BackupDestinationPage>
 
     if (settings == null) {
       return Scaffold(
-        floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+        floatingActionButtonLocation: closeFabLocation,
         floatingActionButton: FloatingActionButton(
           heroTag: closeFabHeroTag,
           tooltip: 'Close',
@@ -658,7 +659,7 @@ class _BackupDestinationPageState extends ConsumerState<_BackupDestinationPage>
     final connected = auth?.value ?? false;
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',

@@ -3,6 +3,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../providers/announcement_providers.dart';
 import '../services/announcement_service.dart';
@@ -20,7 +21,7 @@ class AnnouncementPage extends ConsumerWidget {
     final text = ref.watch(announcementTextProvider(announcement));
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',

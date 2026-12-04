@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../core/app_page_route.dart';
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../providers/airport_providers.dart';
 import '../repositories/airport_repository.dart';
@@ -53,7 +54,7 @@ class _AirportDetailPageState extends ConsumerState<AirportDetailPage> {
     final airport = data?.airport;
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',

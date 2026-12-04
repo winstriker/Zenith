@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../core/theme.dart';
 import '../providers/backup_providers.dart';
@@ -160,7 +161,7 @@ class _TelegramConnectPageState extends ConsumerState<TelegramConnectPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',

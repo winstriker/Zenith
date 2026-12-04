@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/app_info.dart';
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../repositories/aircraft_repository.dart';
 import '../services/database.dart';
@@ -125,7 +126,7 @@ class _AircraftTypeFormPageState extends ConsumerState<AircraftTypeFormPage> {
   Widget build(BuildContext context) {
     final isEditing = widget.type != null;
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',

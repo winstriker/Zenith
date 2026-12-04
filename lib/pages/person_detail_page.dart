@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../core/app_page_route.dart';
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../providers/person_providers.dart';
 import '../repositories/person_repository.dart';
@@ -60,7 +61,7 @@ class _PersonDetailView extends ConsumerWidget {
     final roles = ref.watch(personRolesProvider(person.id)).value ?? const {};
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         onPressed: () => Navigator.pop(context),
@@ -287,12 +288,7 @@ class _Header extends StatelessWidget {
     final last = entry.lastFlight;
 
     return Container(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        MediaQuery.paddingOf(context).top + 72,
-        16,
-        24,
-      ),
+      padding: EdgeInsets.fromLTRB(16, closeFabTopOf(context) + 72, 16, 24),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [

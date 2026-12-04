@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/close_fab_location.dart';
+
 /// The large, left-aligned title at the top of a page, which pages show
 /// instead of an app bar. It clears the status bar itself, so it goes first
 /// in the page's scroll view, with no top padding there.
@@ -38,7 +40,9 @@ class PageTitle extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         horizontalPadding,
-        MediaQuery.paddingOf(context).top + (belowCloseButton ? 80 : 24),
+        belowCloseButton
+            ? closeFabTopOf(context) + 80
+            : MediaQuery.paddingOf(context).top + 24,
         // An icon button brings its own padding.
         trailing == null ? horizontalPadding : horizontalPadding / 2,
         bottomPadding,

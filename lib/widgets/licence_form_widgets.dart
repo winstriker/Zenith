@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../providers/currency_settings_provider.dart';
 import '../providers/licence_providers.dart';
@@ -99,7 +100,7 @@ class LicenceFormScaffold extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         onPressed: () => Navigator.pop(context),
         heroTag: closeFabHeroTag,

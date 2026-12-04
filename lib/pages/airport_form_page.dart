@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../providers/airport_providers.dart';
 import '../repositories/airport_repository.dart';
@@ -291,7 +292,7 @@ class _AirportFormPageState extends ConsumerState<AirportFormPage> {
     final region = regions.where((r) => r.code == _regionCode).firstOrNull;
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',

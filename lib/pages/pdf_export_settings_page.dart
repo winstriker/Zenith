@@ -7,6 +7,7 @@ import 'package:logging/logging.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/app_info.dart';
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../models/currency.dart';
 import '../providers/database_provider.dart';
@@ -132,7 +133,7 @@ class _PdfExportSettingsPageState extends ConsumerState<PdfExportSettingsPage> {
     final picNameMode = ref.watch(picNameModeProvider);
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',

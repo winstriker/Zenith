@@ -6,6 +6,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../core/app_info.dart';
 import '../core/app_page_route.dart';
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../models/flight_track.dart';
 import '../models/sync_progress.dart';
@@ -439,7 +440,7 @@ class _AdsbTrackPageState extends ConsumerState<AdsbTrackPage> {
     final error = _error;
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',

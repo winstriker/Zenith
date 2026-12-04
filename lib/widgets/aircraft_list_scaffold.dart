@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/app_page_route.dart';
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../pages/aircraft_form_page.dart';
 import '../providers/aircraft_providers.dart';
@@ -78,7 +79,7 @@ class _AircraftListScaffoldState extends ConsumerState<AircraftListScaffold> {
     final hasMore = aircraft != null && aircraft.length >= _limit;
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',

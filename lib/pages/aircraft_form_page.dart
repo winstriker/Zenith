@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/app_page_route.dart';
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../repositories/aircraft_repository.dart';
 import '../services/aircraft_lookup_service.dart';
@@ -452,7 +453,7 @@ class _AircraftFormPageState extends ConsumerState<AircraftFormPage> {
     final photo = _photo;
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         onPressed: () => Navigator.pop(context),
         heroTag: closeFabHeroTag,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/app_info.dart';
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../providers/currency_settings_provider.dart';
 import '../providers/licence_providers.dart';
@@ -89,7 +90,7 @@ class _CurrencySettingsPageState extends ConsumerState<CurrencySettingsPage> {
     final enabled = settings.notificationsEnabled;
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',

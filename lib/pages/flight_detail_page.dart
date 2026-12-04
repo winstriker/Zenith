@@ -9,6 +9,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../core/app_info.dart';
 import '../core/app_page_route.dart';
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../models/flight_track.dart';
 import '../models/logbook_entry.dart';
@@ -188,7 +189,7 @@ class _FlightDetailView extends ConsumerWidget {
     ];
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',
@@ -450,7 +451,7 @@ class _FlightMapCardState extends ConsumerState<_FlightMapCard> {
         // flight card, which is drawn over the bottom of the map.
         padding: EdgeInsets.fromLTRB(
           40,
-          MediaQuery.paddingOf(context).top + 24,
+          closeFabTopOf(context) + 24,
           40,
           _cardOverlap + 24,
         ),

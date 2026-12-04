@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/app_page_route.dart';
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../providers/user_provider.dart';
 import '../repositories/pilot_profile_repository.dart';
@@ -196,7 +197,7 @@ class _PersonalDataPageState extends ConsumerState<PersonalDataPage> {
     final (:x, :y) = PdfExportService.pilotSignatureRatio;
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',

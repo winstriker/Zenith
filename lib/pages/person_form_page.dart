@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 
 import '../repositories/person_repository.dart';
@@ -178,7 +179,7 @@ class _PersonFormPageState extends ConsumerState<PersonFormPage> {
     final isEditing = widget.person != null;
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         onPressed: () => Navigator.pop(context),
         heroTag: closeFabHeroTag,
@@ -197,7 +198,7 @@ class _PersonFormPageState extends ConsumerState<PersonFormPage> {
             Container(
               padding: EdgeInsets.fromLTRB(
                 16,
-                MediaQuery.paddingOf(context).top + 72,
+                closeFabTopOf(context) + 72,
                 16,
                 32,
               ),

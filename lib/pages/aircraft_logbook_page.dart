@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../repositories/aircraft_repository.dart';
 import '../services/database.dart';
@@ -68,7 +69,7 @@ class _AircraftLogbookPageState extends ConsumerState<AircraftLogbookPage> {
         _type.text.trim().isNotEmpty || _subtitle.text.trim().isNotEmpty;
 
     return Scaffold(
-      floatingActionButtonLocation: FloatingActionButtonLocation.startTop,
+      floatingActionButtonLocation: closeFabLocation,
       floatingActionButton: FloatingActionButton(
         heroTag: closeFabHeroTag,
         tooltip: 'Close',
