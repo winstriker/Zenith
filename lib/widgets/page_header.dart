@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../core/close_fab_location.dart';
 import '../pages/image_crop_page.dart';
 import '../providers/header_image_provider.dart';
 import '../providers/navigation_provider.dart';
@@ -42,6 +43,13 @@ class PageHeader extends ConsumerWidget {
   final Widget? trailing;
 
   static const expandedHeight = 200.0;
+
+  /// The banner's full height, status bar included.
+  ///
+  /// The status bar part is at least a cutout's worth, so the banner keeps
+  /// its size on a short or hidden status bar instead of shrinking with it.
+  static double heightOf(BuildContext context) =>
+      expandedHeight + clearTopInset(MediaQuery.paddingOf(context).top);
 
   Future<void> _changeImage(
     BuildContext context,
@@ -88,7 +96,7 @@ class PageHeader extends ConsumerWidget {
     }
     // Framed like the expanded header, status bar included.
     final width = MediaQuery.sizeOf(context).width;
-    final height = expandedHeight + MediaQuery.paddingOf(context).top;
+    final height = heightOf(context);
     final cropped = await pickAndCropImage(
       context,
       source: action == _HeaderImageAction.gallery
@@ -117,7 +125,8 @@ class PageHeader extends ConsumerWidget {
     final overline = this.overline;
 
     return SliverAppBar(
-      expandedHeight: expandedHeight,
+      // SliverAppBar adds the status bar height on top of this.
+      expandedHeight: heightOf(context) - MediaQuery.paddingOf(context).top,
       automaticallyImplyLeading: false,
       // Scrolls away entirely; StatusBarScrim takes over the status bar.
       flexibleSpace: FlexibleSpaceBar(
@@ -251,7 +260,6 @@ class StatusBarScrim extends StatefulWidget {
 class _StatusBarScrimState extends State<StatusBarScrim> {
   final _offset = ValueNotifier(0.0);
 
-  static const _showFrom = PageHeader.expandedHeight;
   static const _fadeDistance = 24.0;
 
   /// Soft edge under the status bar, so cards fade out rather than being
@@ -269,6 +277,8 @@ class _StatusBarScrimState extends State<StatusBarScrim> {
     final theme = Theme.of(context);
     final background = theme.scaffoldBackgroundColor;
     final top = MediaQuery.paddingOf(context).top;
+    // Fully shown once the header's bottom edge reaches the status bar.
+    final showFrom = PageHeader.heightOf(context) - top;
     final dark = theme.brightness == Brightness.dark;
     final overlay = dark
         ? SystemUiOverlayStyle.light
@@ -295,7 +305,7 @@ class _StatusBarScrimState extends State<StatusBarScrim> {
               valueListenable: _offset,
               builder: (context, offset, scrim) {
                 final t =
-                    ((offset - (_showFrom - _fadeDistance)) / _fadeDistance)
+                    ((offset - (showFrom - _fadeDistance)) / _fadeDistance)
                         .clamp(0.0, 1.0);
                 // Status bar icons for the page, once the header (which
                 // sets them for itself) is gone.

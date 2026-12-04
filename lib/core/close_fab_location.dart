@@ -13,6 +13,10 @@ const _minCloseFabTop = 40.0;
 /// Top edge of the close FAB for a given top inset.
 double closeFabTop(double topInset) => math.max(topInset, _minCloseFabTop);
 
+/// [topInset], raised to at least the room a camera cutout's status bar
+/// leaves, so layouts sized off the status bar don't shrink without one.
+double clearTopInset(double topInset) => closeFabTop(topInset);
+
 /// Top edge of the close FAB on this page: content laid out below or around
 /// the FAB offsets from this instead of the raw status bar height.
 double closeFabTopOf(BuildContext context) =>
