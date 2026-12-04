@@ -12,6 +12,7 @@ import '../widgets/currency_widgets.dart';
 import '../widgets/info_row.dart';
 import '../widgets/licence_form_widgets.dart';
 import '../widgets/page_title.dart';
+import '../widgets/speed_dial_fab.dart';
 import 'licence_form_page.dart';
 import 'rating_detail_page.dart';
 import 'rating_form_page.dart';
@@ -99,36 +100,29 @@ class _LicenceDetailView extends ConsumerWidget {
         child: const Icon(Icons.close),
       ),
       body: Scaffold(
-        floatingActionButton: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            FloatingActionButton.small(
+        floatingActionButton: SpeedDialFab(
+          actions: [
+            SpeedDialAction(
+              heroTag: 'addRatingFab',
+              icon: Icons.add,
+              label: 'Add rating',
+              onPressed: () => _addRating(context),
+            ),
+            SpeedDialAction(
               heroTag: 'deleteFab',
-              tooltip: 'Delete licence',
+              icon: Icons.delete_outline,
+              label: 'Delete',
               backgroundColor: cs.errorContainer,
               foregroundColor: cs.onErrorContainer,
               onPressed: () => _delete(context, ref),
-              child: const Icon(Icons.delete_outline),
-            ),
-            const SizedBox(height: 12),
-            FloatingActionButton.small(
-              heroTag: 'editLicenceFab',
-              tooltip: 'Edit licence',
-              onPressed: () => Navigator.push(
-                context,
-                AppPageRoute<void>(builder: (_) => LicenceFormPage(licence: l)),
-              ),
-              child: const Icon(Icons.edit),
-            ),
-            const SizedBox(height: 12),
-            FloatingActionButton.extended(
-              heroTag: primaryFabHeroTag,
-              icon: const Icon(Icons.add),
-              label: const Text('Add rating'),
-              onPressed: () => _addRating(context),
             ),
           ],
+          primaryIcon: Icons.edit,
+          primaryLabel: 'Edit',
+          onPrimaryPressed: () => Navigator.push(
+            context,
+            AppPageRoute<void>(builder: (_) => LicenceFormPage(licence: l)),
+          ),
         ),
         body: ListView(
           padding: EdgeInsets.zero,

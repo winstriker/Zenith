@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/app_page_route.dart';
 import '../core/fab_hero_tags.dart';
 import '../providers/aircraft_providers.dart';
+import '../repositories/aircraft_repository.dart';
 import '../services/database.dart';
 import '../widgets/aircraft_details_card.dart';
 import '../widgets/aircraft_photo_view.dart';
@@ -52,21 +53,23 @@ class AircraftDetailPage extends ConsumerWidget {
                     ),
                   ),
                 ),
+                SpeedDialAction(
+                  heroTag: 'deleteFab',
+                  icon: Icons.delete_outline,
+                  label: 'Delete',
+                  backgroundColor: cs.errorContainer,
+                  foregroundColor: cs.onErrorContainer,
+                  onPressed: () => _delete(context, ref, aircraft),
+                ),
               ],
               primaryIcon: Icons.edit,
               primaryLabel: 'Edit',
-              onPrimaryPressed: () async {
-                final deleted = await Navigator.push<bool>(
-                  context,
-                  AppPageRoute(
-                    builder: (_) => AircraftFormPage(aircraft: aircraft),
-                  ),
-                );
-                // Nothing left to show once the aircraft is gone.
-                if (deleted == true && context.mounted) {
-                  Navigator.pop(context);
-                }
-              },
+              onPrimaryPressed: () => Navigator.push(
+                context,
+                AppPageRoute<void>(
+                  builder: (_) => AircraftFormPage(aircraft: aircraft),
+                ),
+              ),
             ),
             body: CustomScrollView(
               slivers: [
@@ -223,4 +226,40 @@ class AircraftDetailPage extends ConsumerWidget {
       },
     );
   }
+}
+
+Future<void> _delete(
+  BuildContext context,
+  WidgetRef ref,
+  AircraftWithStats aircraft,
+) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Delete Aircraft'),
+      content: Text(
+        'Delete "${aircraft.tailNumber}"? Flights using this aircraft will be '
+        'unlinked.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(ctx).colorScheme.error,
+            foregroundColor: Theme.of(ctx).colorScheme.onError,
+          ),
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return;
+  // Pop first so the page doesn't flash an error while closing.
+  final repository = ref.read(aircraftRepositoryProvider);
+  Navigator.pop(context);
+  await repository.deleteAircraft(aircraft.id);
 }

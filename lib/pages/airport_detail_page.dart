@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import '../core/app_page_route.dart';
 import '../core/fab_hero_tags.dart';
 import '../providers/airport_providers.dart';
+import '../repositories/airport_repository.dart';
 import '../services/database.dart';
 import '../widgets/base_map_layer.dart';
 import '../widgets/empty_state.dart';
@@ -77,19 +78,23 @@ class _AirportDetailPageState extends ConsumerState<AirportDetailPage> {
                 label: 'Logbook overrides',
                 onPressed: () => _editLogbook(airport),
               ),
+              SpeedDialAction(
+                heroTag: 'deleteFab',
+                icon: Icons.delete_outline,
+                label: 'Delete',
+                backgroundColor: Theme.of(context).colorScheme.errorContainer,
+                foregroundColor: Theme.of(context).colorScheme.onErrorContainer,
+                onPressed: () => _delete(airport),
+              ),
             ],
             primaryIcon: Icons.edit,
             primaryLabel: 'Edit',
-            onPrimaryPressed: () async {
-              final deleted = await Navigator.push<Object?>(
-                context,
-                AppPageRoute(builder: (_) => AirportFormPage(airport: airport)),
-              );
-              // Nothing left to show once the airport is gone.
-              if (deleted == true && context.mounted) {
-                Navigator.pop(context);
-              }
-            },
+            onPrimaryPressed: () => Navigator.push(
+              context,
+              AppPageRoute<void>(
+                builder: (_) => AirportFormPage(airport: airport),
+              ),
+            ),
           ),
         },
         body: switch (details) {
@@ -173,6 +178,57 @@ class _AirportDetailPageState extends ConsumerState<AirportDetailPage> {
     );
     // The details are read once: read them again to show the change.
     if (saved == true) ref.invalidate(airportDetailsProvider(airport.id));
+  }
+
+  Future<void> _delete(Airport airport) async {
+    final repository = ref.read(airportRepositoryProvider);
+    final name = airport.name ?? airport.ident ?? 'this airport';
+    if (await repository.isAirportReferencedInFlights(airport.id)) {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Airport in use'),
+          content: Text(
+            '$name is the departure or arrival of logged flights. Change '
+            'those flights first.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Airport'),
+        content: Text('Delete "$name"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    // Pop first so the page doesn't flash "Airport not found" while closing.
+    Navigator.pop(context);
+    await repository.deleteCustomAirport(airport.id);
   }
 
   List<Widget> _flightSlivers(

@@ -16,9 +16,8 @@ import '../widgets/picker_sheet.dart';
 import '../widgets/section_header.dart';
 
 /// Full-page form that adds an airport of the user's own (an airstrip
-/// missing from OurAirports, say), or edits [airport] when given. Pops `true`
-/// when the airport was deleted, and the id of the new airport when one was
-/// added.
+/// missing from OurAirports, say), or edits [airport] when given. Pops the id
+/// of the new airport when one was added.
 class AirportFormPage extends ConsumerStatefulWidget {
   const AirportFormPage({super.key, this.airport, this.initialIdent});
 
@@ -281,60 +280,8 @@ class _AirportFormPageState extends ConsumerState<AirportFormPage> {
     }
   }
 
-  Future<void> _delete() async {
-    final airport = widget.airport!;
-    final repository = ref.read(airportRepositoryProvider);
-    final name = airport.name ?? airport.ident ?? 'this airport';
-    if (await repository.isAirportReferencedInFlights(airport.id)) {
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Airport in use'),
-          content: Text(
-            '$name is the departure or arrival of logged flights. Change '
-            'those flights first.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
-    if (!mounted) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Airport'),
-        content: Text('Delete "$name"?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-            ),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    final deleted = await repository.deleteCustomAirport(airport.id);
-    if (mounted && deleted) Navigator.pop(context, true);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
     final countries = ref.watch(countriesStreamProvider).value ?? const [];
     final countryCode = _countryCode;
     final regions = countryCode == null
@@ -570,18 +517,6 @@ class _AirportFormPageState extends ConsumerState<AirportFormPage> {
                   prefixIcon: Icon(Icons.terrain),
                 ),
               ),
-              if (_isEditing) ...[
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: _delete,
-                    style: TextButton.styleFrom(foregroundColor: cs.error),
-                    icon: const Icon(Icons.delete_outline),
-                    label: const Text('Delete Airport'),
-                  ),
-                ),
-              ],
             ],
           ),
         ),

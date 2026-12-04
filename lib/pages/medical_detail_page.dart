@@ -10,6 +10,7 @@ import '../widgets/currency_widgets.dart';
 import '../widgets/info_row.dart';
 import '../widgets/licence_form_widgets.dart';
 import '../widgets/page_title.dart';
+import '../widgets/speed_dial_fab.dart';
 import 'medical_form_page.dart';
 
 /// A medical certificate: its details and its validity.
@@ -68,31 +69,25 @@ class _MedicalDetailView extends ConsumerWidget {
         child: const Icon(Icons.close),
       ),
       body: Scaffold(
-        floatingActionButton: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            FloatingActionButton.small(
+        floatingActionButton: SpeedDialFab(
+          actions: [
+            SpeedDialAction(
               heroTag: 'deleteFab',
-              tooltip: 'Delete medical',
+              icon: Icons.delete_outline,
+              label: 'Delete',
               backgroundColor: cs.errorContainer,
               foregroundColor: cs.onErrorContainer,
               onPressed: () => _delete(context, ref),
-              child: const Icon(Icons.delete_outline),
-            ),
-            const SizedBox(height: 12),
-            FloatingActionButton.extended(
-              heroTag: primaryFabHeroTag,
-              icon: const Icon(Icons.edit),
-              label: const Text('Edit'),
-              onPressed: () => Navigator.push(
-                context,
-                AppPageRoute<void>(
-                  builder: (_) => MedicalFormPage(medical: medical),
-                ),
-              ),
             ),
           ],
+          primaryIcon: Icons.edit,
+          primaryLabel: 'Edit',
+          onPrimaryPressed: () => Navigator.push(
+            context,
+            AppPageRoute<void>(
+              builder: (_) => MedicalFormPage(medical: medical),
+            ),
+          ),
         ),
         body: ListView(
           padding: EdgeInsets.zero,

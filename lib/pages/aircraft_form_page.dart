@@ -22,8 +22,7 @@ import 'image_crop_page.dart';
 enum _PhotoAction { online, gallery, camera, remove }
 
 /// Full-page form that creates a new aircraft, or edits [aircraft] when
-/// given. Pops `true` when the aircraft was deleted, and the id of the new
-/// aircraft when one was added.
+/// given. Pops the id of the new aircraft when one was added.
 class AircraftFormPage extends ConsumerStatefulWidget {
   const AircraftFormPage({
     super.key,
@@ -380,7 +379,7 @@ class _AircraftFormPageState extends ConsumerState<AircraftFormPage> {
   }
 
   // ---------------------------------------------------------------------------
-  // Save / delete
+  // Save
   // ---------------------------------------------------------------------------
 
   Future<void> _save() async {
@@ -442,44 +441,12 @@ class _AircraftFormPageState extends ConsumerState<AircraftFormPage> {
     }
   }
 
-  Future<void> _deleteAircraft() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Aircraft'),
-        content: Text(
-          'Delete "${widget.aircraft!.tailNumber}"? Flights using this aircraft will be unlinked.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-            ),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true && mounted) {
-      final repository = ref.read(aircraftRepositoryProvider);
-      await repository.deleteAircraft(widget.aircraft!.id);
-      if (mounted) Navigator.pop(context, true);
-    }
-  }
-
   // ---------------------------------------------------------------------------
   // UI
   // ---------------------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
     final isEditing = widget.aircraft != null;
     final lookup = _lookup;
     final photo = _photo;
@@ -636,15 +603,6 @@ class _AircraftFormPageState extends ConsumerState<AircraftFormPage> {
                       ),
                       maxLines: 3,
                     ),
-                    if (isEditing) ...[
-                      const SizedBox(height: 12),
-                      TextButton.icon(
-                        onPressed: _deleteAircraft,
-                        style: TextButton.styleFrom(foregroundColor: cs.error),
-                        icon: const Icon(Icons.delete_outline),
-                        label: const Text('Delete Aircraft'),
-                      ),
-                    ],
                   ],
                 ),
               ),

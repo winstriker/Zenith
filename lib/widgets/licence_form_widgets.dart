@@ -83,7 +83,6 @@ class LicenceFormScaffold extends StatelessWidget {
     required this.onSave,
     required this.children,
     this.subtitle,
-    this.onDelete,
   });
 
   final String title;
@@ -93,9 +92,6 @@ class LicenceFormScaffold extends StatelessWidget {
   final bool isEditing;
   final bool saving;
   final VoidCallback onSave;
-
-  /// Shown as a small FAB above the save one, when editing.
-  final VoidCallback? onDelete;
   final List<Widget> children;
 
   @override
@@ -110,28 +106,11 @@ class LicenceFormScaffold extends StatelessWidget {
         child: const Icon(Icons.close),
       ),
       body: Scaffold(
-        floatingActionButton: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (onDelete != null) ...[
-              FloatingActionButton.small(
-                heroTag: 'deleteFab',
-                tooltip: 'Delete',
-                backgroundColor: cs.errorContainer,
-                foregroundColor: cs.onErrorContainer,
-                onPressed: saving ? null : onDelete,
-                child: const Icon(Icons.delete_outline),
-              ),
-              const SizedBox(height: 12),
-            ],
-            FloatingActionButton.extended(
-              onPressed: saving ? null : onSave,
-              heroTag: primaryFabHeroTag,
-              label: Text(isEditing ? 'Save' : 'Add'),
-              icon: Icon(isEditing ? Icons.save : Icons.add),
-            ),
-          ],
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: saving ? null : onSave,
+          heroTag: primaryFabHeroTag,
+          label: Text(isEditing ? 'Save' : 'Add'),
+          icon: Icon(isEditing ? Icons.save : Icons.add),
         ),
         body: ListView(
           padding: EdgeInsets.zero,
