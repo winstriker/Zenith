@@ -28,6 +28,7 @@ import 'announcements_page.dart';
 import 'flight_detail_page.dart';
 import 'flight_form_page.dart';
 import 'flights_page.dart';
+import 'igc_import.dart';
 import 'recording_page.dart';
 
 class HomePage extends ConsumerStatefulWidget {
@@ -268,9 +269,18 @@ class _HomeFabs extends ConsumerWidget {
         SpeedDialAction(
           heroTag: 'adsbFab',
           icon: Icons.settings_input_antenna,
-          label: 'Import from ADS-B',
+          label: isSoarFlavor
+              ? 'Import from WeGlide / ADS-B'
+              : 'Import from ADS-B',
           onPressed: () => _importAdsb(context),
         ),
+        if (isSoarFlavor)
+          SpeedDialAction(
+            heroTag: 'igcFab',
+            icon: Icons.upload_file,
+            label: 'Import IGC file',
+            onPressed: () => importIgcFlight(context, ref),
+          ),
         SpeedDialAction(
           heroTag: 'recordFab',
           icon: Icons.fiber_manual_record,

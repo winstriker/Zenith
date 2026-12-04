@@ -225,10 +225,14 @@ class AdsbFlightImporter {
     AdsbFlight flight,
     String? typedRegistration,
   ) async {
-    final typed = _clean(typedRegistration);
+    final typed = _clean(typedRegistration) ?? _clean(flight.registration);
+    // WeGlide and IGC files know no ICAO address: nothing to look up.
+    final hasHex = flight.icao24.isNotEmpty;
     final (mine, local) = await (
       aircraft(),
-      _orNone(() => localRegistrations(flight.icao24)),
+      hasHex
+          ? _orNone(() => localRegistrations(flight.icao24))
+          : Future.value(const <String>[]),
     ).wait;
 
     // Light aircraft often transmit their registration as callsign
@@ -241,7 +245,9 @@ class AdsbFlightImporter {
     // with. Only the registry's, typed in or not: a callsign is no proof.
     String? online;
     try {
-      online = await onlineRegistration(flight.icao24).timeout(onlineTimeout);
+      online = hasHex
+          ? await onlineRegistration(flight.icao24).timeout(onlineTimeout)
+          : null;
     } catch (_) {
       online = null;
     }

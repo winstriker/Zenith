@@ -148,7 +148,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           ),
                           _tile(
                             Icons.radar,
-                            'ADS-B Providers',
+                            isSoarFlavor
+                                ? 'Track Providers'
+                                : 'ADS-B Providers',
                             null,
                             () => _open(const AdsbSettingsPage()),
                             null,

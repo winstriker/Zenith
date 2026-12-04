@@ -529,9 +529,9 @@ class _ReplayPageState extends ConsumerState<ReplayPage>
                   const SizedBox(height: 6),
                 ],
                 const MapAttributionLabel(),
-                if (provider != null)
+                if (provider?.attribution case final credit?)
                   Text(
-                    provider.attribution,
+                    credit,
                     textAlign: TextAlign.end,
                     style: mapCreditStyle(context),
                   ),

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/app_info.dart';
 import '../core/fab_hero_tags.dart';
 import '../models/sync_progress.dart';
 import '../providers/adsb_providers.dart';
@@ -13,6 +14,7 @@ import '../services/adsb_track_source.dart';
 import '../services/aircraft_hex_resolver.dart';
 import '../services/aircraft_lookup_service.dart';
 import '../services/aircraft_registry_service.dart';
+import '../services/weglide_source.dart';
 import '../widgets/page_title.dart';
 import '../widgets/secret_status.dart';
 import '../widgets/section_header.dart';
@@ -31,6 +33,8 @@ class AdsbSettingsPage extends ConsumerWidget {
         ref.watch(adsbCredentialsProvider).value ?? const AdsbCredentials();
     final flyItalyOn = !providersOff.contains(AdsbProvider.flyItalyAdsb.id);
     final openSkyOn = !providersOff.contains(AdsbProvider.openSky.id);
+    final weglideOn =
+        isSoarFlavor && !providersOff.contains(AdsbProvider.weglide.id);
 
     void setProvider(AdsbProvider provider, bool enabled) => ref
         .read(disabledTrackProvidersProvider.notifier)
@@ -53,7 +57,7 @@ class AdsbSettingsPage extends ConsumerWidget {
         ),
         children: [
           const PageTitle(
-            'ADS-B',
+            isSoarFlavor ? 'Track Providers' : 'ADS-B',
             belowCloseButton: true,
             horizontalPadding: 0,
           ),
@@ -107,10 +111,33 @@ class AdsbSettingsPage extends ConsumerWidget {
                           _OpenSkyDialog(isSet: credentials.hasOpenSky),
                     ),
                   ),
+                if (isSoarFlavor) ...[
+                  const Divider(height: 1, indent: 16),
+                  SwitchListTile(
+                    value: weglideOn,
+                    onChanged: (on) => setProvider(AdsbProvider.weglide, on),
+                    title: Text(AdsbProvider.weglide.label),
+                    subtitle: const Text(
+                      'Your flights and their tracks · uploads IGC files',
+                    ),
+                  ),
+                  if (weglideOn)
+                    _CredentialRow(
+                      label: 'Account',
+                      isSet: credentials.hasWeGlide,
+                      missing: 'Not set',
+                      isRequired: true,
+                      onEdit: () => showDialog<void>(
+                        context: context,
+                        builder: (_) =>
+                            _WeGlideDialog(account: credentials.weglide),
+                      ),
+                    ),
+                ],
               ],
             ),
           ),
-          if (!flyItalyOn && !openSkyOn) ...[
+          if (!flyItalyOn && !openSkyOn && !weglideOn) ...[
             const _Caption(
               'No provider on: tracks can only be recorded by the app',
               isWarning: true,
@@ -124,11 +151,11 @@ class AdsbSettingsPage extends ConsumerWidget {
             title: 'Attributions & huge thanks to',
             uppercase: true,
           ),
-          for (final provider in AdsbProvider.values)
+          for (final provider in AdsbProvider.offered())
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
               child: Text(
-                provider.attribution,
+                provider.attribution ?? provider.label,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -722,6 +749,186 @@ class _OpenSkyDialogState extends ConsumerState<_OpenSkyDialog> {
           child: const Text('Cancel'),
         ),
         if (widget.isSet)
+          TextButton(
+            onPressed: _checking ? null : _remove,
+            child: const Text('Remove'),
+          ),
+        FilledButton(
+          onPressed: _checking ? null : _save,
+          child: _checking
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _WeGlideDialog extends ConsumerStatefulWidget {
+  const _WeGlideDialog({required this.account});
+
+  /// The account saved already, if any.
+  final WeGlideAccount? account;
+
+  @override
+  ConsumerState<_WeGlideDialog> createState() => _WeGlideDialogState();
+}
+
+class _WeGlideDialogState extends ConsumerState<_WeGlideDialog> {
+  late final _id = TextEditingController(
+    text: widget.account?.userId.toString() ?? '',
+  );
+  late DateTime? _birth = widget.account?.dateOfBirth;
+  bool _checking = false;
+  String? _error;
+
+  static final _date = DateFormat('d MMM y');
+
+  @override
+  void dispose() {
+    _id.dispose();
+    super.dispose();
+  }
+
+  /// "https://www.weglide.org/user/12345" (pasted from the profile) or
+  /// "12345" → 12345.
+  static int? _userId(String text) {
+    final match = RegExp(r'(?:user/)?(\d+)\D*$').firstMatch(text.trim());
+    return match == null ? null : int.tryParse(match[1]!);
+  }
+
+  Future<void> _pickBirth() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _birth ?? DateTime(now.year - 30),
+      firstDate: DateTime(1900),
+      lastDate: now,
+      initialEntryMode: DatePickerEntryMode.input,
+      helpText: 'Date of birth',
+    );
+    if (picked != null && mounted) {
+      setState(() => _birth = DateTime(picked.year, picked.month, picked.day));
+    }
+  }
+
+  Future<void> _save() async {
+    final id = _userId(_id.text);
+    final birth = _birth;
+    if (id == null || birth == null) {
+      setState(() => _error = 'Enter your WeGlide user ID and date of birth');
+      return;
+    }
+    setState(() {
+      _checking = true;
+      _error = null;
+    });
+    final messenger = ScaffoldMessenger.of(context);
+    final client = ref.read(httpClientFactoryProvider)();
+    WeGlideUser? user;
+    var reached = true;
+    try {
+      user = await WeGlideSource.user(client, id);
+    } on AdsbException {
+      // Could not be asked: saved unchecked.
+      reached = false;
+    } finally {
+      client.close();
+    }
+    if (!mounted) return;
+    if (reached && user == null) {
+      setState(() {
+        _checking = false;
+        _error = 'WeGlide has no user with ID $id';
+      });
+      return;
+    }
+    await ref
+        .read(adsbCredentialsProvider.notifier)
+        .setWeGlide(WeGlideAccount(userId: id, dateOfBirth: birth));
+    if (!mounted) return;
+    Navigator.pop(context);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          user != null
+              ? 'WeGlide account of ${user.name} saved'
+              : 'WeGlide account saved. It could not be checked: no '
+                    'connection.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _remove() async {
+    await ref.read(adsbCredentialsProvider.notifier).setWeGlide(null);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final birth = _birth;
+    return AlertDialog(
+      title: Text(
+        widget.account != null ? 'Change WeGlide Account' : 'WeGlide Account',
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _id,
+              enabled: !_checking,
+              autofocus: widget.account == null,
+              autocorrect: false,
+              enableSuggestions: false,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'User ID',
+                hintText: 'e.g. 12345, or your profile link',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            InkWell(
+              onTap: _checking ? null : _pickBirth,
+              borderRadius: BorderRadius.circular(4),
+              child: InputDecorator(
+                isEmpty: birth == null,
+                decoration: InputDecoration(
+                  labelText: 'Date of birth',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: const Icon(Icons.edit_calendar_outlined),
+                  errorText: _error,
+                  errorMaxLines: 2,
+                ),
+                child: Text(birth == null ? '' : _date.format(birth)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const _HelpLink(
+              text:
+                  'Your user ID is the number at the end of your WeGlide '
+                  'profile link. WeGlide takes your date of birth in place '
+                  'of a password to upload flights, as flight recorders and '
+                  'XCSoar do: both stay on this device.',
+              link: 'weglide.org',
+              url: 'https://www.weglide.org',
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _checking ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        if (widget.account != null)
           TextButton(
             onPressed: _checking ? null : _remove,
             child: const Text('Remove'),

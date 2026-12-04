@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../core/app_info.dart';
 import '../core/app_page_route.dart';
 import '../core/fab_hero_tags.dart';
 import '../models/flight_track.dart';
@@ -37,6 +38,7 @@ import 'adsb_track_page.dart';
 import 'aircraft_detail_page.dart';
 import 'airport_detail_page.dart';
 import 'flight_form_page.dart';
+import 'igc_import.dart';
 import 'logbook_overrides_page.dart';
 import 'person_detail_page.dart';
 import 'replay_page.dart';
@@ -770,9 +772,12 @@ class _FlightDetailsCard extends ConsumerWidget {
               label: 'Status',
               value: flight.flight.isRecording
                   ? 'In Progress'
-                  : provider == null
-                  ? 'Recorded'
-                  : 'ADS-B track',
+                  : switch (provider) {
+                      null => 'Recorded',
+                      AdsbProvider.igcFile => 'Imported track',
+                      AdsbProvider.weglide => 'WeGlide track',
+                      _ => 'ADS-B track',
+                    },
             ),
             InfoRow(
               label: 'Track',
@@ -796,11 +801,11 @@ class _FlightDetailsCard extends ConsumerWidget {
               label: 'Data Points',
               value: _number.format(flight.dataPoints.length),
             ),
-            if (provider != null)
+            if (provider?.attribution case final credit?)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  provider.attribution,
+                  credit,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -815,11 +820,19 @@ class _FlightDetailsCard extends ConsumerWidget {
                     onPressed: () => _findAdsbTrack(context, flight),
                     icon: const Icon(Icons.radar, size: 18),
                     label: Text(
-                      provider == null
+                      isSoarFlavor
+                          ? 'Fetch online track'
+                          : provider == null
                           ? 'Use ADS-B track'
                           : 'Fetch ADS-B track again',
                     ),
                   ),
+                  if (isSoarFlavor)
+                    TextButton.icon(
+                      onPressed: () => importIgcTrack(context, ref, flight),
+                      icon: const Icon(Icons.upload_file, size: 18),
+                      label: const Text('Use IGC file'),
+                    ),
                   TextButton.icon(
                     onPressed: () => _removeTrack(context, ref),
                     icon: const Icon(Icons.delete_outline, size: 18),
@@ -880,9 +893,24 @@ class _NoTrackCard extends StatelessWidget {
               child: FilledButton.tonalIcon(
                 onPressed: () => _findAdsbTrack(context, flight),
                 icon: const Icon(Icons.radar),
-                label: const Text('Find ADS-B Track'),
+                label: const Text(
+                  isSoarFlavor ? 'Find Online Track' : 'Find ADS-B Track',
+                ),
               ),
             ),
+            if (isSoarFlavor) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: Consumer(
+                  builder: (context, ref, _) => FilledButton.tonalIcon(
+                    onPressed: () => importIgcTrack(context, ref, flight),
+                    icon: const Icon(Icons.upload_file),
+                    label: const Text('Import IGC File'),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),

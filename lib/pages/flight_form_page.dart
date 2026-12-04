@@ -18,6 +18,7 @@ import '../providers/licence_providers.dart';
 import '../repositories/aircraft_repository.dart';
 import '../repositories/flight_repository.dart';
 import '../services/adsb_flight_importer.dart';
+import '../services/adsb_track_source.dart';
 import '../services/database.dart';
 import '../services/pdf_export_service.dart';
 import '../services/person_photo_store.dart';
@@ -262,7 +263,10 @@ class _FlightFormPageState extends ConsumerState<FlightFormPage> {
     final id = await Navigator.push<Object?>(
       context,
       AppPageRoute(
-        builder: (_) => AircraftFormPage(initialTailNumber: registration),
+        builder: (_) => AircraftFormPage(
+          initialTailNumber: registration,
+          initialTypeName: widget.adsbImport?.flight.aircraftType,
+        ),
       ),
     );
     if (id is! int || !mounted) return;
@@ -988,7 +992,11 @@ class _ImportSummary extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.settings_input_antenna, color: cs.onSecondaryContainer),
+            Icon(switch (flight.provider) {
+              AdsbProvider.igcFile => Icons.description_outlined,
+              AdsbProvider.weglide => Icons.cloud_download_outlined,
+              _ => Icons.settings_input_antenna,
+            }, color: cs.onSecondaryContainer),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -1004,19 +1012,25 @@ class _ImportSummary extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    'Times are when the aircraft was first and last seen, '
-                    'not block times. Check them before saving.',
-                    style: style,
-                  ),
+                  Text(switch (flight.provider) {
+                    AdsbProvider.igcFile || AdsbProvider.weglide =>
+                      'Times are the take-off and '
+                          'landing worked out from the track. Check them '
+                          'before saving.',
+                    _ =>
+                      'Times are when the aircraft was first and last '
+                          'seen, not block times. Check them before saving.',
+                  }, style: style),
                   const SizedBox(height: 4),
                   Text(_airport('Departure', draft.departure), style: style),
                   Text(_airport('Arrival', draft.arrival), style: style),
-                  const SizedBox(height: 4),
-                  Text(
-                    flight.provider.attribution,
-                    style: style?.copyWith(fontStyle: FontStyle.italic),
-                  ),
+                  if (flight.provider.attribution case final credit?) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      credit,
+                      style: style?.copyWith(fontStyle: FontStyle.italic),
+                    ),
+                  ],
                 ],
               ),
             ),

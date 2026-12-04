@@ -124,6 +124,25 @@ class AdsbTrackService {
     });
   }
 
+  /// The user's own flights in [window], from the providers that know the
+  /// user (WeGlide).
+  Future<AdsbSearchResult> searchPilot(AdsbWindow window) {
+    final pilotSources = sources.whereType<PilotFlightSource>();
+    if (pilotSources.isEmpty) {
+      throw const AdsbException('WeGlide is switched off.', needsSetup: true);
+    }
+    return _withClient(
+      (client) => _search(
+        (source) =>
+            (source as PilotFlightSource).flightsOfPilot(client, window),
+        among: [
+          for (final source in sources)
+            if (source is PilotFlightSource) source,
+        ],
+      ),
+    );
+  }
+
   /// The flights of the aircraft with ICAO address [hex] in [window].
   Future<AdsbSearchResult> searchHex(String hex, AdsbWindow window) {
     _requireSources();
@@ -265,10 +284,11 @@ class AdsbTrackService {
   Future<AdsbSearchResult> _search(
     Future<List<AdsbFlight>> Function(AdsbTrackSource source) ask, {
     List<HexCandidate> hexes = const [],
+    List<AdsbTrackSource>? among,
   }) async {
     final problems = <AdsbProvider, AdsbException>{};
     final answers = await Future.wait([
-      for (final source in sources)
+      for (final source in among ?? sources)
         () async {
           try {
             return await ask(source);
@@ -310,7 +330,15 @@ class AdsbTrackService {
   /// worked out, but with the altitudes as the provider sent them: null on
   /// the ground. For when the airports are only known from the track itself;
   /// [TrackTools.fillAltitudes] finishes the job.
-  Future<List<TrackPoint>> fetchPoints(AdsbFlight flight) {
+  Future<List<TrackPoint>> fetchPoints(AdsbFlight flight) async {
+    // Read from a file: there is nobody to ask.
+    if (flight.provider == AdsbProvider.igcFile) {
+      final points = TrackTools.clean(flight.points ?? const []);
+      if (points.length < _minPoints) {
+        throw const AdsbException('The IGC file has no track.');
+      }
+      return TrackTools.fillSpeeds(points);
+    }
     final source = sources
         .where((s) => s.provider == flight.provider)
         .firstOrNull;

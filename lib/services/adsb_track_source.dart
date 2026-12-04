@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../core/app_info.dart';
 import '../models/flight_track.dart';
 
 /// The services flight tracks can be fetched from.
@@ -18,13 +19,24 @@ enum AdsbProvider {
     label: 'OpenSky Network',
     attribution: 'The OpenSky Network (opensky-network.org)',
     website: 'https://opensky-network.org',
-  );
+  ),
+
+  /// The user's own flights, uploaded to WeGlide. Zenith Soar only.
+  weglide(
+    id: 'weglide',
+    label: 'WeGlide',
+    attribution: 'WeGlide (weglide.org)',
+    website: 'https://www.weglide.org',
+  ),
+
+  /// Not a service: a track read from an IGC file the user picked.
+  igcFile(id: 'igc', label: 'IGC file');
 
   const AdsbProvider({
     required this.id,
     required this.label,
-    required this.attribution,
-    required this.website,
+    this.attribution,
+    this.website,
   });
 
   /// What is stored with a track (`Flights.trackSource`) and in the
@@ -32,9 +44,18 @@ enum AdsbProvider {
   final String id;
   final String label;
 
-  /// The credit to show wherever a track of this provider is shown.
-  final String attribution;
-  final String website;
+  /// The credit to show wherever a track of this provider is shown. Null
+  /// when none is owed.
+  final String? attribution;
+  final String? website;
+
+  /// The online providers this flavor offers, in the order the settings
+  /// list them.
+  static List<AdsbProvider> offered({bool soar = isSoarFlavor}) => [
+    flyItalyAdsb,
+    openSky,
+    if (soar) weglide,
+  ];
 
   static AdsbProvider? byId(String? id) {
     for (final provider in values) {
@@ -133,11 +154,25 @@ class AdsbFlight {
     this.points,
     this.byRoute = false,
     this.arrivalUnseen = false,
+    this.reference,
+    this.registration,
+    this.aircraftType,
   });
 
   final AdsbProvider provider;
 
-  /// 24-bit ICAO address of the aircraft, six lower case hex digits.
+  /// What the provider knows the flight by (WeGlide's flight id), when its
+  /// track is fetched by that rather than by [icao24].
+  final String? reference;
+
+  /// The registration of the aircraft, when the provider says it.
+  final String? registration;
+
+  /// The type of the aircraft, as the provider names it ("Duo Discus").
+  final String? aircraftType;
+
+  /// 24-bit ICAO address of the aircraft, six lower case hex digits. Empty
+  /// when the provider doesn't know it (WeGlide, an IGC file).
   final String icao24;
   final String? callsign;
 
@@ -176,6 +211,9 @@ class AdsbFlight {
     points: points,
     byRoute: true,
     arrivalUnseen: arrivalUnseen || arrival != null,
+    reference: reference,
+    registration: registration,
+    aircraftType: aircraftType,
   );
 
   /// The part of this flight from the [first] to the [last] of [points], its
@@ -195,6 +233,9 @@ class AdsbFlight {
       points: points.sublist(first, last + 1),
       byRoute: byRoute,
       arrivalUnseen: arrivalUnseen && !endCut,
+      reference: reference,
+      registration: registration,
+      aircraftType: aircraftType,
     );
   }
 
@@ -206,6 +247,16 @@ class AdsbFlight {
     final b = end.isBefore(to) ? end : to;
     return b.isAfter(a) ? b.difference(a) : Duration.zero;
   }
+}
+
+/// A service that knows the flights of the user (as a pilot), rather than
+/// those of an aircraft.
+abstract interface class PilotFlightSource {
+  /// The user's flights in [window], oldest first.
+  Future<List<AdsbFlight>> flightsOfPilot(
+    http.Client client,
+    AdsbWindow window,
+  );
 }
 
 /// A service that keeps flight tracks.

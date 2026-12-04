@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import '../core/app_info.dart';
 import '../core/app_page_route.dart';
 import '../core/fab_hero_tags.dart';
 import '../models/flight_track.dart';
@@ -24,6 +25,8 @@ import 'adsb_track_editor_page.dart';
 import 'flight_form_page.dart';
 
 enum _SearchBy {
+  /// The user's own flights on WeGlide: nothing to type. Zenith Soar only.
+  weglide('WeGlide', '', Icons.person_search_outlined),
   registration('Tail', 'e.g. EI-DCL', Icons.airplanemode_active),
   callsign('Flight no.', 'e.g. RYR4WY', Icons.confirmation_number_outlined),
   hex('HEX', 'e.g. 4CA242', Icons.tag);
@@ -32,6 +35,13 @@ enum _SearchBy {
   final String label;
   final String hint;
   final IconData icon;
+
+  /// Gliders fly no flight numbers; only Soar knows WeGlide.
+  static const offered = isSoarFlavor
+      ? [weglide, registration, hex]
+      : [registration, callsign, hex];
+
+  bool get needsText => this != weglide;
 }
 
 /// Looks for the track of [flight] on the ADS-B providers and saves the one
@@ -57,7 +67,7 @@ class AdsbTrackPage extends ConsumerStatefulWidget {
 
 class _AdsbTrackPageState extends ConsumerState<AdsbTrackPage> {
   final _controller = TextEditingController();
-  var _by = _SearchBy.registration;
+  var _by = _SearchBy.offered.first;
 
   /// The UTC day searched.
   late DateTime _day;
@@ -153,7 +163,7 @@ class _AdsbTrackPageState extends ConsumerState<AdsbTrackPage> {
     _day = DateTime.utc(departure.year, departure.month, departure.day);
     final registration = widget.flight?.aircraftWithStats?.tailNumber ?? '';
     _typed[_SearchBy.registration] = registration;
-    _controller.text = registration;
+    if (_by == _SearchBy.registration) _controller.text = registration;
   }
 
   @override
@@ -212,9 +222,12 @@ class _AdsbTrackPageState extends ConsumerState<AdsbTrackPage> {
     setState(() => _day = DateTime.utc(picked.year, picked.month, picked.day));
   }
 
+  bool get _canSearch =>
+      !_searching && (!_by.needsText || _controller.text.trim().isNotEmpty);
+
   Future<void> _search() async {
     final text = _controller.text.trim();
-    if (text.isEmpty || _searching) return;
+    if (!_canSearch) return;
     FocusScope.of(context).unfocus();
     final window = AdsbWindow.forDay(
       _day,
@@ -236,6 +249,7 @@ class _AdsbTrackPageState extends ConsumerState<AdsbTrackPage> {
     try {
       final service = await ref.read(adsbTrackServiceProvider.future);
       result = switch (by) {
+        _SearchBy.weglide => await service.searchPilot(window),
         _SearchBy.registration => await service.searchRegistration(
           text,
           window,
@@ -441,7 +455,12 @@ class _AdsbTrackPageState extends ConsumerState<AdsbTrackPage> {
         ),
         children: [
           PageTitle(
-            widget.isImport ? 'Import from ADS-B' : 'ADS-B Track',
+            switch ((widget.isImport, isSoarFlavor)) {
+              (true, true) => 'Import Flight',
+              (true, false) => 'Import from ADS-B',
+              (false, true) => 'Online Track',
+              (false, false) => 'ADS-B Track',
+            },
             belowCloseButton: true,
             horizontalPadding: 0,
           ),
@@ -454,34 +473,46 @@ class _AdsbTrackPageState extends ConsumerState<AdsbTrackPage> {
                   SegmentedButton<_SearchBy>(
                     showSelectedIcon: false,
                     segments: [
-                      for (final by in _SearchBy.values)
+                      for (final by in _SearchBy.offered)
                         ButtonSegment(value: by, label: Text(by.label)),
                     ],
                     selected: {_by},
                     onSelectionChanged: (selection) => _setBy(selection.first),
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    key: ValueKey(_by),
-                    controller: _controller,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    textCapitalization: TextCapitalization.characters,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(
-                        RegExp('[A-Za-z0-9 -]'),
+                  if (_by.needsText) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: ValueKey(_by),
+                      controller: _controller,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      textCapitalization: TextCapitalization.characters,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(
+                          RegExp('[A-Za-z0-9 -]'),
+                        ),
+                        LengthLimitingTextInputFormatter(12),
+                      ],
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                        labelText: _by.label,
+                        hintText: _by.hint,
+                        prefixIcon: Icon(_by.icon),
                       ),
-                      LengthLimitingTextInputFormatter(12),
-                    ],
-                    textInputAction: TextInputAction.search,
-                    decoration: InputDecoration(
-                      labelText: _by.label,
-                      hintText: _by.hint,
-                      prefixIcon: Icon(_by.icon),
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) => _search(),
                     ),
-                    onChanged: (_) => setState(() {}),
-                    onSubmitted: (_) => _search(),
-                  ),
+                  ] else
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+                      child: Text(
+                        'Your flights on WeGlide, from the account in the '
+                        'track providers.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
                   if (widget.isImport && _by == _SearchBy.callsign) ...[
                     const SizedBox(height: 12),
                     Row(
@@ -535,9 +566,7 @@ class _AdsbTrackPageState extends ConsumerState<AdsbTrackPage> {
                   ),
                   const SizedBox(height: 4),
                   FilledButton.icon(
-                    onPressed: _searching || _controller.text.trim().isEmpty
-                        ? null
-                        : _search,
+                    onPressed: _canSearch ? _search : null,
                     icon: const Icon(Icons.search),
                     label: const Text('Search'),
                   ),
@@ -636,7 +665,10 @@ class _AdsbTrackPageState extends ConsumerState<AdsbTrackPage> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      result.problems.isEmpty
+                      _searchedBy == _SearchBy.weglide
+                          ? 'You have no flights on WeGlide on '
+                                '${_shortDate.format(_day)}.'
+                          : result.problems.isEmpty
                           ? 'Nothing was seen on ${_shortDate.format(_day)} '
                                 '(UTC). Low flights far from a receiver '
                                 'leave no trace.'
@@ -680,13 +712,14 @@ class _AdsbTrackPageState extends ConsumerState<AdsbTrackPage> {
                     onEdit: _saving == null ? () => _edit(candidate) : null,
                   ),
                 ),
-              for (final provider in {
-                for (final candidate in result.flights) candidate.provider,
+              for (final credit in {
+                for (final candidate in result.flights)
+                  ?candidate.provider.attribution,
               })
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                   child: Text(
-                    provider.attribution,
+                    credit,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -725,6 +758,8 @@ class _AdsbTrackPageState extends ConsumerState<AdsbTrackPage> {
     final points = flight.points;
     return [
       ?flight.callsign,
+      ?flight.registration,
+      ?flight.aircraftType,
       if (flight.departure != null || flight.arrival != null)
         '${flight.departure ?? '?'} → ${flight.arrival ?? '?'}'
             '${flight.arrivalUnseen ? ' (landing not seen)' : ''}',

@@ -25,12 +25,22 @@ enum _PhotoAction { online, gallery, camera, remove }
 /// given. Pops `true` when the aircraft was deleted, and the id of the new
 /// aircraft when one was added.
 class AircraftFormPage extends ConsumerStatefulWidget {
-  const AircraftFormPage({super.key, this.aircraft, this.initialTailNumber});
+  const AircraftFormPage({
+    super.key,
+    this.aircraft,
+    this.initialTailNumber,
+    this.initialTypeName,
+  });
   final AircraftWithStats? aircraft;
 
   /// For a new aircraft: the registration to start with, which is looked
   /// up straight away.
   final String? initialTailNumber;
+
+  /// For a new aircraft: the type as another source names it ("Duo
+  /// Discus", from WeGlide or an IGC file). Selected until the registration
+  /// lookup finds a type of its own.
+  final String? initialTypeName;
 
   @override
   ConsumerState<AircraftFormPage> createState() => _AircraftFormPageState();
@@ -108,11 +118,39 @@ class _AircraftFormPageState extends ConsumerState<AircraftFormPage> {
       if (mounted) setState(() => _knownTypeRatings = ratings);
     });
 
+    if (aircraft == null && _initialTypeName != null) _selectInitialType();
+
     if (aircraft == null && _tailController.text.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _lookUp();
       });
     }
+  }
+
+  String? get _initialTypeName {
+    final name = widget.initialTypeName?.trim();
+    return name == null || name.isEmpty ? null : name;
+  }
+
+  /// Selects the type [AircraftFormPage.initialTypeName] stands for, as a
+  /// lookup result, so a type the registration lookup finds replaces it.
+  Future<void> _selectInitialType() async {
+    final name = _initialTypeName;
+    if (name == null) return;
+    final types = await ref
+        .read(aircraftRepositoryProvider)
+        .getAllIcaoAircrafts();
+    final best = IcaoTypeMatcher.resolve(
+      designator: null,
+      names: [name],
+      types: types,
+    ).best;
+    if (best == null || !mounted || _selectedIcaoAircraft != null) return;
+    setState(() {
+      _selectedIcaoAircraft = best;
+      _typeFromLookup = true;
+      _followType();
+    });
   }
 
   @override
@@ -208,9 +246,9 @@ class _AircraftFormPageState extends ConsumerState<AircraftFormPage> {
       context,
       AppPageRoute(
         builder: (_) => IcaoAircraftSelectPage(
-          suggestFor: _lookup?.model,
+          suggestFor: _lookup?.model ?? _initialTypeName,
           suggestDesignator: _lookup?.icaoDesignator,
-          suggestNames: _lookup?.modelNames ?? const [],
+          suggestNames: [...?_lookup?.modelNames, ?_initialTypeName],
         ),
       ),
     );

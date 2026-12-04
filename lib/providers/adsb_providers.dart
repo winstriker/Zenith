@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../core/app_info.dart';
 import '../models/sync_progress.dart';
 import '../repositories/aircraft_repository.dart';
 import '../repositories/flight_repository.dart';
@@ -19,6 +20,7 @@ import '../services/callsign_route_lookup.dart';
 import '../services/database.dart';
 import '../services/registry_database.dart';
 import '../services/secret_store.dart';
+import '../services/weglide_source.dart';
 import 'airport_providers.dart';
 import 'database_provider.dart';
 import 'provider_toggles.dart';
@@ -41,29 +43,57 @@ class AdsbCredentials {
     this.flyItalyApiKey,
     this.openSkyClientId,
     this.openSkyClientSecret,
+    this.weglide,
   });
 
   final String? flyItalyApiKey;
   final String? openSkyClientId;
   final String? openSkyClientSecret;
+  final WeGlideAccount? weglide;
 
   bool get hasFlyItalyKey => flyItalyApiKey != null;
   bool get hasOpenSky => openSkyClientId != null && openSkyClientSecret != null;
+  bool get hasWeGlide => weglide != null;
+
+  AdsbCredentials copyWith({
+    String? Function()? flyItalyApiKey,
+    String? Function()? openSkyClientId,
+    String? Function()? openSkyClientSecret,
+    WeGlideAccount? Function()? weglide,
+  }) => AdsbCredentials(
+    flyItalyApiKey: flyItalyApiKey == null
+        ? this.flyItalyApiKey
+        : flyItalyApiKey(),
+    openSkyClientId: openSkyClientId == null
+        ? this.openSkyClientId
+        : openSkyClientId(),
+    openSkyClientSecret: openSkyClientSecret == null
+        ? this.openSkyClientSecret
+        : openSkyClientSecret(),
+    weglide: weglide == null ? this.weglide : weglide(),
+  );
 }
 
 class AdsbCredentialsNotifier extends AsyncNotifier<AdsbCredentials> {
   static const _flyItalyKey = 'flyitalyadsb_api_key';
   static const _openSkyId = 'opensky_client_id';
   static const _openSkySecret = 'opensky_client_secret';
+  static const _weglideUser = 'weglide_user_id';
+  static const _weglideBirth = 'weglide_date_of_birth';
 
   @override
   Future<AdsbCredentials> build() async {
     final store = ref.watch(secretStoreProvider);
     try {
+      final userId = int.tryParse(await store.read(_weglideUser) ?? '');
+      final birth = DateTime.tryParse(await store.read(_weglideBirth) ?? '');
       return AdsbCredentials(
         flyItalyApiKey: await store.read(_flyItalyKey),
         openSkyClientId: await store.read(_openSkyId),
         openSkyClientSecret: await store.read(_openSkySecret),
+        weglide: userId == null || birth == null
+            ? null
+            : WeGlideAccount(userId: userId, dateOfBirth: birth),
       );
     } catch (_) {
       // A keystore that can't be read (restored onto another device, say)
@@ -81,13 +111,7 @@ class AdsbCredentialsNotifier extends AsyncNotifier<AdsbCredentials> {
   Future<void> setFlyItalyApiKey(String? key) async {
     final current = await future;
     await ref.read(secretStoreProvider).write(_flyItalyKey, key);
-    state = AsyncData(
-      AdsbCredentials(
-        flyItalyApiKey: _clean(key),
-        openSkyClientId: current.openSkyClientId,
-        openSkyClientSecret: current.openSkyClientSecret,
-      ),
-    );
+    state = AsyncData(current.copyWith(flyItalyApiKey: () => _clean(key)));
   }
 
   /// Saves the OpenSky API client, or forgets it when either part is null.
@@ -100,12 +124,20 @@ class AdsbCredentialsNotifier extends AsyncNotifier<AdsbCredentials> {
     await store.write(_openSkyId, both ? id : null);
     await store.write(_openSkySecret, both ? secret : null);
     state = AsyncData(
-      AdsbCredentials(
-        flyItalyApiKey: current.flyItalyApiKey,
-        openSkyClientId: both ? id : null,
-        openSkyClientSecret: both ? secret : null,
+      current.copyWith(
+        openSkyClientId: () => both ? id : null,
+        openSkyClientSecret: () => both ? secret : null,
       ),
     );
+  }
+
+  /// Saves the WeGlide account, or forgets it when [account] is null.
+  Future<void> setWeGlide(WeGlideAccount? account) async {
+    final current = await future;
+    final store = ref.read(secretStoreProvider);
+    await store.write(_weglideUser, account?.userId.toString());
+    await store.write(_weglideBirth, account?.dateOfBirthText);
+    state = AsyncData(current.copyWith(weglide: () => account));
   }
 }
 
@@ -225,6 +257,8 @@ final adsbTrackSourcesProvider = FutureProvider<List<AdsbTrackSource>>((
         clientId: credentials.openSkyClientId,
         clientSecret: credentials.openSkyClientSecret,
       ),
+    if (isSoarFlavor && !off.contains(AdsbProvider.weglide.id))
+      WeGlideSource(account: credentials.weglide),
   ];
 });
 
@@ -288,4 +322,58 @@ final adsbFlightImporterProvider = FutureProvider<AdsbFlightImporter>((
     },
     aircraft: () => aircraft.watchAircraftsWithStats().first,
   );
+});
+
+// ---------------------------------------------------------------------------
+// WeGlide upload
+// ---------------------------------------------------------------------------
+
+/// The WeGlide account IGC files can be uploaded to: null unless this is
+/// Zenith Soar, WeGlide is switched on and an account is entered.
+final weglideUploadAccountProvider = Provider<WeGlideAccount?>((ref) {
+  if (!isSoarFlavor) return null;
+  final off = ref.watch(disabledTrackProvidersProvider);
+  if (off.contains(AdsbProvider.weglide.id)) return null;
+  return ref.watch(adsbCredentialsProvider).value?.weglide;
+});
+
+/// Uploads an IGC file to the WeGlide account of the settings. Throws an
+/// [AdsbException] when there is none, or WeGlide turns the file down.
+typedef WeGlideUploader =
+    Future<WeGlideUpload> Function(
+      Uint8List bytes, {
+      required String fileName,
+      String? registration,
+      String? gliderType,
+    });
+
+final weglideUploaderProvider = Provider<WeGlideUploader>((ref) {
+  final newClient = ref.watch(httpClientFactoryProvider);
+  return (bytes, {required fileName, registration, gliderType}) async {
+    final account = ref.read(weglideUploadAccountProvider);
+    if (account == null) {
+      throw const AdsbException(
+        'WeGlide is switched off, or no account is entered.',
+        needsSetup: true,
+      );
+    }
+    final client = newClient();
+    try {
+      final aircraftId = await WeGlideSource.aircraftId(
+        client,
+        userId: account.userId,
+        registration: registration,
+        gliderType: gliderType,
+      );
+      return await WeGlideSource.upload(
+        client,
+        account: account,
+        bytes: bytes,
+        fileName: fileName,
+        aircraftId: aircraftId,
+      );
+    } finally {
+      client.close();
+    }
+  };
 });
