@@ -38,8 +38,8 @@ class AircraftFormPage extends ConsumerStatefulWidget {
   final String? initialTailNumber;
 
   /// For a new aircraft: the type as another source names it ("Duo
-  /// Discus", from WeGlide or an IGC file). Selected until the registration
-  /// lookup finds a type of its own.
+  /// Discus", from WeGlide or an IGC file). Selected straight away, see
+  /// [_AircraftFormPageState._selectInitialType].
   final String? initialTypeName;
 
   @override
@@ -132,23 +132,34 @@ class _AircraftFormPageState extends ConsumerState<AircraftFormPage> {
     return name == null || name.isEmpty ? null : name;
   }
 
-  /// Selects the type [AircraftFormPage.initialTypeName] stands for, as a
-  /// lookup result, so a type the registration lookup finds replaces it.
+  /// Selects the type [AircraftFormPage.initialTypeName] stands for. A type
+  /// of that exact name (WeGlide names Soar's list types alike) wins over
+  /// the registration lookup; a guess is a lookup result it may replace.
   Future<void> _selectInitialType() async {
     final name = _initialTypeName;
     if (name == null) return;
     final types = await ref
         .read(aircraftRepositoryProvider)
         .getAllIcaoAircrafts();
-    final best = IcaoTypeMatcher.resolve(
-      designator: null,
-      names: [name],
-      types: types,
-    ).best;
-    if (best == null || !mounted || _selectedIcaoAircraft != null) return;
+    final named = [
+      for (final t in types)
+        if (t.modelFullName.toLowerCase() == name.toLowerCase()) t,
+    ];
+    final exact = named.length == 1 ? named.single : null;
+    final best =
+        exact ??
+        IcaoTypeMatcher.resolve(
+          designator: null,
+          names: [name],
+          types: types,
+        ).best;
+    if (best == null || !mounted) return;
+    if (_selectedIcaoAircraft != null && (exact == null || !_typeFromLookup)) {
+      return;
+    }
     setState(() {
       _selectedIcaoAircraft = best;
-      _typeFromLookup = true;
+      _typeFromLookup = exact == null;
       _followType();
     });
   }
