@@ -247,10 +247,15 @@ Future<void> runFlightDetection(ProviderContainer container) async {
             (
               latitude: w.airport.latitudeDeg!,
               longitude: w.airport.longitudeDeg!,
+              elevation: switch (w.airport.elevationFt) {
+                final ft? => ft * 0.3048,
+                null => null,
+              },
             ),
         ],
         onRecording: () => unawaited(channel.invokeMethod('recording')),
         onRecorded: () => unawaited(channel.invokeMethod('recorded')),
+        onWatching: () => unawaited(channel.invokeMethod('watching')),
       );
       await current.run();
     } catch (e, s) {

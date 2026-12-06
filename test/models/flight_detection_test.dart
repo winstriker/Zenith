@@ -55,8 +55,15 @@ class _Result {
   final List<DetectorSample> stored;
 }
 
-_Result _run(DetectionCategory category, List<DetectorSample> samples) {
-  final detector = FlightDetector(category);
+/// Where [_Track] starts, at its ground altitude.
+const _airfield = (latitude: 45.0, longitude: 9.0, elevation: 200.0);
+
+_Result _run(
+  DetectionCategory category,
+  List<DetectorSample> samples, {
+  List<Airfield> airfields = const [],
+}) {
+  final detector = FlightDetector(category, airfields: airfields);
   final stored = <DetectorSample>[];
   for (final s in samples) {
     stored.addAll(detector.add(s));
@@ -96,6 +103,16 @@ void main() {
     final result = _run(DetectionCategory.aeroplane, track.samples);
     expect(result.detector.hasFlown, isFalse);
     expect(result.stored, isEmpty);
+  });
+
+  test('a car driving fast at the airfield is not a flight', () {
+    final track = _Track()..leg(const Duration(minutes: 3), speed: 30);
+    final result = _run(
+      DetectionCategory.glider,
+      track.samples,
+      airfields: [_airfield],
+    );
+    expect(result.detector.hasFlown, isFalse);
   });
 
   test('a car slowly climbing a hill road is not a take-off', () {
@@ -182,5 +199,96 @@ void main() {
     final result = _run(DetectionCategory.aeroplane, track.samples);
     expect(result.detector.finish(), isEmpty);
     expect(result.detector.finished, isTrue);
+  });
+
+  test('detection starting in the air picks the flight up', () {
+    // Back into the airfield's zone at 600 m, gliding home.
+    final track = _Track()..altitude = 800;
+    track
+      ..leg(const Duration(minutes: 3), speed: 25, climb: -1.5, back: true)
+      ..leg(const Duration(minutes: 2), speed: 25, climb: -1, back: true)
+      ..leg(const Duration(seconds: 20), speed: 10, back: true)
+      ..leg(const Duration(seconds: 20), speed: 4, back: true)
+      ..still(const Duration(minutes: 5));
+    final result = _run(
+      DetectionCategory.glider,
+      track.samples,
+      airfields: [_airfield],
+    );
+    final d = result.detector;
+    expect(d.hasFlown, isTrue);
+    expect(d.takeOff, isNull);
+    expect(d.landings, hasLength(1));
+    expect(d.finished, isTrue);
+    expect(result.stored.first.time, track.samples.first.time);
+  });
+
+  test('without a known airfield elevation, a start in the air is no '
+      'flight', () {
+    final track = _Track()..altitude = 800;
+    track
+      ..leg(const Duration(minutes: 5), speed: 25, climb: -1.5)
+      ..still(const Duration(minutes: 5));
+    final result = _run(DetectionCategory.glider, track.samples);
+    expect(result.detector.hasFlown, isFalse);
+  });
+
+  test(
+    'GPS altitude settling after a start in the air is not the take-off',
+    () {
+      // As recorded on 5 Dec 2026: the GPS just on, a minute of altitudes
+      // ~500 m low, then the true one.
+      final track = _Track()..altitude = -14 + 200;
+      track.leg(const Duration(minutes: 1), speed: 26, climb: -1);
+      final settled = track.samples.length;
+      track
+        ..altitude = 449 + 200
+        ..leg(const Duration(minutes: 4), speed: 27, climb: -1.5, back: true)
+        ..leg(const Duration(seconds: 20), speed: 10, back: true)
+        ..leg(const Duration(seconds: 20), speed: 4, back: true)
+        ..still(const Duration(minutes: 5));
+      final result = _run(
+        DetectionCategory.glider,
+        track.samples,
+        airfields: [_airfield],
+      );
+      final d = result.detector;
+      expect(d.hasFlown, isTrue);
+      // Not when the altitude jumped: unknown.
+      expect(d.takeOff, isNull);
+      expect(d.landings, hasLength(1));
+      // None of the wrong altitudes.
+      expect(result.stored.first.time, track.samples[settled].time);
+      expect(result.stored.every((s) => s.altitude > 200), isTrue);
+    },
+  );
+
+  test('GPS altitude settling on the ground is not a take-off', () {
+    final track = _Track()..altitude = 200 - 150;
+    track.still(const Duration(minutes: 1));
+    track
+      ..altitude = 200
+      ..leg(const Duration(minutes: 2), speed: 20);
+    final result = _run(DetectionCategory.glider, track.samples);
+    expect(result.detector.hasFlown, isFalse);
+  });
+
+  test('altitudes with a large vertical error are not a climb', () {
+    final track = _Track()..still(const Duration(minutes: 2));
+    final good = track.samples.length;
+    track.leg(const Duration(minutes: 1), speed: 20, climb: 5);
+    final samples = [
+      for (final (i, s) in track.samples.indexed)
+        DetectorSample(
+          time: s.time,
+          latitude: s.latitude,
+          longitude: s.longitude,
+          altitude: s.altitude,
+          altitudeAccuracy: i < good ? 5 : 80,
+          speed: s.speed,
+        ),
+    ];
+    final result = _run(DetectionCategory.glider, samples);
+    expect(result.detector.hasFlown, isFalse);
   });
 }

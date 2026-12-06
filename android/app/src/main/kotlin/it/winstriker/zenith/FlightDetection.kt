@@ -343,8 +343,9 @@ class FlightDetectionService : Service() {
     @SuppressLint("MissingPermission")
     private fun listen(channel: MethodChannel) = channel.setMethodCallHandler { call, result ->
         when (call.method) {
-            "recording" -> try {
-                NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification(recording = true))
+            "recording", "watching" -> try {
+                NotificationManagerCompat.from(this)
+                    .notify(NOTIFICATION_ID, notification(recording = call.method == "recording"))
             } catch (e: SecurityException) {
                 Log.w(TAG, "Notifications not allowed", e)
             }

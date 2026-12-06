@@ -17,9 +17,10 @@ final _log = Logger('FlightDetection');
 const detectedFlightKey = 'flight_detection_flight_id';
 
 /// One stay at an airfield: watches the GPS for a take-off, records the
-/// flight into the database as a temporary flight, and ends after landing,
-/// or once the aircraft is far from every watched airport without having
-/// flown.
+/// flight into the database as a temporary flight, and after landing
+/// watches for the next one. Ends once the aircraft is far from every
+/// watched airport without flying (driving home, an outlanding), or when
+/// stopped.
 ///
 /// Runs in the engine native code starts for detection (see `main.dart`),
 /// with the app open or not.
@@ -31,20 +32,24 @@ class FlightDetectionSession {
     required this.airports,
     required this.onRecording,
     required this.onRecorded,
+    required this.onWatching,
   });
 
   final FlightRepository repository;
   final SharedPreferences prefs;
   final DetectionCategory category;
 
-  /// Positions of the watched airports.
-  final List<({double latitude, double longitude})> airports;
+  /// The watched airports.
+  final List<Airfield> airports;
 
   /// Once a take-off has been detected.
   final VoidCallback onRecording;
 
   /// When the flight has been saved as a temporary flight.
   final VoidCallback onRecorded;
+
+  /// Watching for the next take-off, after a flight.
+  final VoidCallback onWatching;
 
   /// Without a flight, detection ends this far from every watched airport
   /// (and from where it started), km. Geofences are 3 km.
@@ -66,10 +71,10 @@ class FlightDetectionSession {
       if (active.id != prefs.getInt(detectedFlightKey)) return;
       // Detection was stopped mid-flight (the app killed): carry on.
       _flightId = active.id;
-      _detector = FlightDetector(category, airborne: true);
+      _detector = FlightDetector(category, airborne: true, airfields: airports);
       onRecording();
     } else {
-      _detector = FlightDetector(category);
+      _detector = FlightDetector(category, airfields: airports);
     }
     _positions = Geolocator.getPositionStream(locationSettings: _settings)
         .listen(
@@ -87,10 +92,11 @@ class FlightDetectionSession {
     if (_finishing) return _done.future;
     _finishing = true;
     await _positions?.cancel();
-    _store(_detector?.finish() ?? const []);
+    final detector = _detector;
+    _store(detector?.finish() ?? const []);
     try {
       await _writes;
-      await _endFlight();
+      if (detector != null) await _endFlight(detector);
     } catch (e, s) {
       _log.severe('Detected flight not saved', e, s);
     }
@@ -112,15 +118,25 @@ class FlightDetectionSession {
           latitude: p.latitude,
           longitude: p.longitude,
           altitude: p.altitude,
+          // Vertical error unknown: trusted; altitude unknown: not.
+          altitudeAccuracy: !p.hasAltitude
+              ? double.infinity
+              : p.hasAltitudeAccuracy
+              ? p.altitudeAccuracy
+              : null,
           speed: p.speed,
           heading: p.heading,
         ),
       ),
     );
     if (detector.finished) {
-      unawaited(stop());
+      _nextFlight(detector);
     } else if (!detector.hasFlown &&
-        ![...airports, _start!].any(
+        ![
+          for (final a in airports)
+            (latitude: a.latitude, longitude: a.longitude),
+          _start!,
+        ].any(
           (a) =>
               greatCircleKm(a.latitude, a.longitude, p.latitude, p.longitude) <=
               leaveRadiusKm,
@@ -152,6 +168,20 @@ class FlightDetectionSession {
     });
   }
 
+  /// Saves the flight [finished] detected, and watches for the next one:
+  /// the phone stays at the airfield, so no zone entry would start it.
+  void _nextFlight(FlightDetector finished) {
+    _detector = FlightDetector(category, airfields: airports);
+    _writes = _writes.then((_) async {
+      try {
+        await _endFlight(finished);
+      } catch (e, s) {
+        _log.severe('Detected flight not saved', e, s);
+      }
+      onWatching();
+    });
+  }
+
   Future<int> _startFlight() async {
     final id = await repository.startSession();
     await prefs.setInt(detectedFlightKey, id);
@@ -159,10 +189,11 @@ class FlightDetectionSession {
     return id;
   }
 
-  Future<void> _endFlight() async {
+  Future<void> _endFlight(FlightDetector detector) async {
     final id = _flightId;
-    final detector = _detector;
-    if (id == null || detector == null) return;
+    if (id == null) return;
+    // The next take-off is another flight.
+    _flightId = null;
     final landings = detector.landings;
     final night = landings
         .where(

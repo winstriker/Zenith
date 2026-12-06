@@ -59,6 +59,9 @@ enum DetectionCategory {
       values.where((c) => c.name == name).firstOrNull;
 }
 
+/// A watched airfield; [elevation] in metres above sea level, when known.
+typedef Airfield = ({double latitude, double longitude, double? elevation});
+
 /// One GPS fix.
 @immutable
 class DetectorSample {
@@ -67,6 +70,7 @@ class DetectorSample {
     required this.latitude,
     required this.longitude,
     required this.altitude,
+    this.altitudeAccuracy,
     this.speed,
     this.heading,
   });
@@ -75,8 +79,12 @@ class DetectorSample {
   final double latitude;
   final double longitude;
 
-  /// Metres, as the GPS gives it: only differences between fixes are used.
+  /// Metres, as the GPS gives it: differences between fixes, and the height
+  /// above a known airfield, give or take the geoid.
   final double altitude;
+
+  /// Vertical error, metres; null when the GPS doesn't say.
+  final double? altitudeAccuracy;
 
   /// Ground speed, m/s; null when the GPS doesn't know it.
   final double? speed;
@@ -84,11 +92,19 @@ class DetectorSample {
   /// Degrees.
   final double? heading;
 
+  /// Vertical error, metres, beyond which a fix's altitude isn't used.
+  static const maxAltitudeError = 30.0;
+
+  /// Whether [altitude] can be trusted for the ground, climbs and landings.
+  bool get altitudeReliable =>
+      altitudeAccuracy == null || altitudeAccuracy! <= maxAltitudeError;
+
   DetectorSample _withSpeed(double speed) => DetectorSample(
     time: time,
     latitude: latitude,
     longitude: longitude,
     altitude: altitude,
+    altitudeAccuracy: altitudeAccuracy,
     speed: speed,
     heading: heading,
   );
@@ -105,12 +121,17 @@ class DetectorSample {
 /// still, which ends the flight where it stopped moving (on block).
 class FlightDetector {
   /// [airborne]: picks up a flight already in the air, as when detection
-  /// restarts mid-flight.
-  FlightDetector(this.category, {bool airborne = false})
-    : _airborne = airborne,
-      _flown = airborne;
+  /// restarts mid-flight. [airfields]: the watched ones, whose elevation
+  /// tells a flight detection started in the air (see [aloftHeight]).
+  FlightDetector(
+    this.category, {
+    bool airborne = false,
+    this.airfields = const [],
+  }) : _airborne = airborne,
+       _flown = airborne;
 
   final DetectionCategory category;
+  final List<Airfield> airfields;
 
   /// Faster than this, m/s (5 kt), the aircraft is moving rather than
   /// standing or being walked around.
@@ -142,6 +163,29 @@ class FlightDetector {
   /// kilometres.
   static const _stripRadiusKm = 3.0;
 
+  /// Faster than this, m/s, between two fixes, the GPS altitude is settling
+  /// (a cold start, out of a hangar), not the aircraft climbing: a winch
+  /// launch peaks well below it.
+  static const maxClimbRate = 50.0;
+
+  /// Detection that starts in the air (back into an airfield's zone after
+  /// a tow or a cross-country) has no ground to measure a climb from: this
+  /// high above the nearest airfield's elevation, metres, at flying speed
+  /// for [aloftTime], it is flying. Generous: GPS altitude is above the
+  /// ellipsoid on Android, up to about 100 m off sea level.
+  ///
+  /// shortcut: a car on a mountain road this far above the airfield, at
+  /// flying speed for [aloftTime], would read as a flight.
+  static const aloftHeight = 200.0;
+  static const aloftTime = Duration(seconds: 30);
+
+  /// At least this fast, m/s (25 kt), for [aloftHeight]: a helicopter's
+  /// lift-off speed is none.
+  static const aloftSpeed = 13.0;
+
+  /// The airfield whose elevation is used must be within this, km.
+  static const _aloftRadiusKm = 6.0;
+
   bool _airborne;
   bool _flown;
   bool _finished = false;
@@ -164,6 +208,13 @@ class FlightDetector {
   DetectorSample? _lowStrip;
   DetectorSample? _last;
 
+  /// The last fix with a reliable altitude, to tell the GPS settling.
+  DetectorSample? _lastAltitude;
+
+  /// The first of the fixes high above the airfield at flying speed, up to
+  /// now, on the ground.
+  DetectorSample? _aloft;
+
   /// The first of the fixes standing level up to now, on the ground.
   DetectorSample? _level;
   static const _levelTime = Duration(seconds: 30);
@@ -175,7 +226,7 @@ class FlightDetector {
   /// Whether the flight is over (or there was none and [finish] was called).
   bool get finished => _finished;
 
-  /// First lift-off.
+  /// First lift-off: null when detection started in the air.
   DateTime? takeOff;
 
   /// Where it touched down, in order: full stops and touch-and-goes.
@@ -200,6 +251,7 @@ class FlightDetector {
           );
     _last = sample;
     final stored = _airborne ? _inAir(sample) : _onGround(sample);
+    if (sample.altitudeReliable) _lastAltitude = sample;
     if (stored.isNotEmpty) lastStored = stored.last;
     return stored;
   }
@@ -217,6 +269,41 @@ class FlightDetector {
 
   List<DetectorSample> _onGround(DetectorSample s) {
     _pending.add(s);
+    if (!_flown) {
+      while (s.time.difference(_pending.first.time) > maxPreRoll) {
+        _pending.removeAt(0);
+      }
+    }
+    if (s.altitudeReliable) {
+      if (_climbedAway(s) case final stored?) return stored;
+    }
+
+    if (_flown) {
+      final landed = landings.last.time;
+      final lastMove =
+          _pending.lastOrNullWhere((p) => p.speed! >= movingSpeed)?.time ??
+          landed;
+      if (s.time.difference(lastMove) >= stillToEnd ||
+          s.time.difference(landed) >= maxAfterLanding) {
+        return finish();
+      }
+    }
+    return const [];
+  }
+
+  /// Follows the ground under [s], a fix with a reliable altitude; returns
+  /// the fixes to store if it has taken off, or is found flying.
+  List<DetectorSample>? _climbedAway(DetectorSample s) {
+    final before = _lastAltitude;
+    if (before != null && _verticalRate(before, s).abs() > maxClimbRate) {
+      // The GPS altitude settling: the ground measured so far, and the
+      // altitudes of the fixes before, were wrong.
+      _groundAltitude = null;
+      _level = null;
+      _aloft = null;
+      if (!_flown) _pending.removeRange(0, _pending.length - 1);
+    }
+
     // The ground follows slow fixes near it, and jumps to wherever the
     // aircraft has been standing level for a while (a car parked up a hill
     // road). Not to slow fixes far from it: a helicopter lifting off.
@@ -233,18 +320,13 @@ class FlightDetector {
         (s.altitude - ground).abs() < groundHeight) {
       _groundAltitude = ground * 0.9 + s.altitude * 0.1;
     }
-    if (!_flown) {
-      while (s.time.difference(_pending.first.time) > maxPreRoll) {
-        _pending.removeAt(0);
-      }
-    }
 
     final groundNow = _groundAltitude!;
     if (s.altitude - groundNow >= category.climbHeight &&
         s.speed! >= category.liftOffSpeed) {
       // When it left the ground: the last fix near it.
       final liftOff = _pending.lastWhere(
-        (p) => p.altitude - groundNow < groundHeight,
+        (p) => p.altitudeReliable && p.altitude - groundNow < groundHeight,
         orElse: () => _pending.first,
       );
       if (s.time.difference(liftOff.time) <= climbTime &&
@@ -258,28 +340,68 @@ class FlightDetector {
           ),
         );
         takeOff ??= liftOff.time;
-        final stored = _flown ? List.of(_pending) : _fromOffBlock();
-        _flown = true;
-        _airborne = true;
-        _pending.clear();
-        _recent
-          ..clear()
-          ..add(s);
-        return stored;
+        return _liftedOff(s, _flown ? List.of(_pending) : _fromOffBlock());
       }
     }
 
-    if (_flown) {
-      final landed = landings.last.time;
-      final lastMove =
-          _pending.lastOrNullWhere((p) => p.speed! >= movingSpeed)?.time ??
-          landed;
-      if (s.time.difference(lastMove) >= stillToEnd ||
-          s.time.difference(landed) >= maxAfterLanding) {
-        return finish();
+    final field = _fieldElevation(s);
+    if (field != null &&
+        s.speed! >= category.liftOffSpeed &&
+        s.speed! >= aloftSpeed &&
+        s.altitude - field >= aloftHeight) {
+      final since = _aloft ??= s;
+      if (s.time.difference(since.time) >= aloftTime) {
+        // Detection started in the air: the take-off was missed, the
+        // flight starts here.
+        final from = _pending.indexOf(since);
+        return _liftedOff(
+          s,
+          _flown ? List.of(_pending) : _pending.sublist(from < 0 ? 0 : from),
+        );
+      }
+    } else {
+      _aloft = null;
+    }
+    return null;
+  }
+
+  List<DetectorSample> _liftedOff(
+    DetectorSample s,
+    List<DetectorSample> stored,
+  ) {
+    _flown = true;
+    _airborne = true;
+    _aloft = null;
+    _pending.clear();
+    _recent
+      ..clear()
+      ..add(s);
+    return stored;
+  }
+
+  /// Elevation of the nearest airfield to [s] that has one, if near.
+  double? _fieldElevation(DetectorSample s) {
+    double? elevation;
+    var nearest = _aloftRadiusKm;
+    for (final a in airfields) {
+      if (a.elevation == null) continue;
+      final km = greatCircleKm(
+        a.latitude,
+        a.longitude,
+        s.latitude,
+        s.longitude,
+      );
+      if (km <= nearest) {
+        nearest = km;
+        elevation = a.elevation;
       }
     }
-    return const [];
+    return elevation;
+  }
+
+  static double _verticalRate(DetectorSample a, DetectorSample b) {
+    final seconds = b.time.difference(a.time).inMilliseconds / 1000;
+    return seconds <= 0 ? 0 : (b.altitude - a.altitude) / seconds;
   }
 
   List<DetectorSample> _inAir(DetectorSample s) {
@@ -289,7 +411,7 @@ class FlightDetector {
     }
 
     // A touch-and-go: down to a runway it has been on, then up again.
-    if (category != DetectionCategory.helicopter) {
+    if (category != DetectionCategory.helicopter && s.altitudeReliable) {
       final strip = _lowStrip ?? _stripNear(s);
       if (strip != null) {
         final height = s.altitude - strip.altitude;
