@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
@@ -574,43 +575,148 @@ class _CardTitle extends StatelessWidget {
   }
 }
 
-class _AltitudeChartCard extends ConsumerWidget {
+enum _ProfileKind { altitude, speed }
+
+/// A vertical scale of the profile chart. The chart itself runs from 0 to
+/// its number of divisions, so that two scales can share its grid: each
+/// division is one [step], from [low] up.
+class _ProfileAxis {
+  const _ProfileAxis(this.low, this.step, this.divisions);
+
+  /// Round steps from below [min] to above [max], about four of them.
+  factory _ProfileAxis.fit(double min, double max) {
+    final step = _roundStep(math.max(max - min, 1) / 4);
+    final low = (min / step).floorToDouble() * step;
+    final high = (max / step).ceilToDouble() * step;
+    return _ProfileAxis(low, step, math.max(1, ((high - low) / step).round()));
+  }
+
+  final double low;
+  final double step;
+  final int divisions;
+
+  double toChart(double value) => (value - low) / step;
+  double fromChart(double y) => low + y * step;
+
+  /// The smallest of 1, 2, 2.5 (from 25 up) or 5 times a power of ten that
+  /// is at least [size], and at least 1: the labels are whole numbers.
+  static double _roundStep(double size) {
+    final magnitude = math
+        .pow(10, (math.log(math.max(size, 1)) / math.ln10).floor())
+        .toDouble();
+    for (final m in const [1, 2, 2.5, 5]) {
+      if (m == 2.5 && magnitude < 10) continue;
+      if (m * magnitude >= size - 1e-9) return m * magnitude;
+    }
+    return 10 * magnitude;
+  }
+}
+
+class _AltitudeChartCard extends ConsumerStatefulWidget {
   const _AltitudeChartCard({required this.points});
   final List<FlightDataPoint> points;
 
+  @override
+  ConsumerState<_AltitudeChartCard> createState() => _AltitudeChartCardState();
+}
+
+class _AltitudeChartCardState extends ConsumerState<_AltitudeChartCard> {
   static const _maxSpots = 300;
 
+  Set<_ProfileKind> _shown = {_ProfileKind.altitude};
+
+  /// Units picked by tapping the unit label, for this chart only. Null
+  /// until then: the app's setting.
+  bool? _metric;
+
+  /// The [kind] values along the flight, in the chosen units, with x from 0
+  /// (takeoff) to 1 (landing).
+  List<FlSpot> _values(_ProfileKind kind, bool isMetric) {
+    final points = widget.points;
+    if (points.length < 2) return const [];
+    final firstTime = points.first.timestamp;
+    final durationMs = points.last.timestamp
+        .difference(firstTime)
+        .inMilliseconds
+        .toDouble();
+    final isSpeed = kind == _ProfileKind.speed;
+    final charted = isSpeed
+        ? [
+            for (final p in points)
+              if (p.speed != null) p,
+          ]
+        : points;
+    num value(FlightDataPoint p) => isSpeed ? p.speed! : p.altitude;
+    // Speed is stored in km/h, altitude in metres.
+    final factor = isMetric ? 1.0 : (isSpeed ? 1 / 1.852 : 3.28084);
+
+    // A track has thousands of points, the chart a few hundred pixels:
+    // drawing them all is slow and looks no different.
+    return [
+      for (final point in TrackTools.thin(charted, _maxSpots, value))
+        FlSpot(
+          durationMs > 0
+              ? point.timestamp.difference(firstTime).inMilliseconds /
+                    durationMs
+              : 0.0,
+          value(point) * factor,
+        ),
+    ];
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final isMetric = ref.watch(unitProvider) == MeasurementUnit.metric;
-    final altFactor = isMetric ? 1.0 : 3.28084;
-    final altUnit = isMetric ? 'm' : 'ft';
+    final isMetric =
+        _metric ?? ref.watch(unitProvider) == MeasurementUnit.metric;
+    final hasSpeed = widget.points.any((p) => p.speed != null);
 
-    final spots = <FlSpot>[];
-    if (points.length >= 2) {
-      final firstTime = points.first.timestamp;
-      final durationMs = points.last.timestamp
-          .difference(firstTime)
-          .inMilliseconds
-          .toDouble();
+    // What is drawn, altitude first: on the left scale when both are.
+    final kinds = [
+      for (final kind in _ProfileKind.values)
+        if (_shown.contains(kind) && (kind != _ProfileKind.speed || hasSpeed))
+          kind,
+    ];
+    if (kinds.isEmpty) kinds.add(_ProfileKind.altitude);
+    final both = kinds.length > 1;
 
-      // A track has thousands of points, the chart a few hundred pixels:
-      // drawing them all is slow and looks no different.
-      for (final point in TrackTools.thin(
-        points,
-        _maxSpots,
-        (p) => p.altitude,
-      )) {
-        final elapsed = point.timestamp
-            .difference(firstTime)
-            .inMilliseconds
-            .toDouble();
-        final x = durationMs > 0 ? elapsed / durationMs : 0.0;
-        spots.add(FlSpot(x, point.altitude * altFactor));
-      }
-    }
+    Color colorOf(_ProfileKind kind) =>
+        kind == _ProfileKind.speed ? cs.tertiary : cs.primary;
+    String unitOf(_ProfileKind kind) => kind == _ProfileKind.speed
+        ? (isMetric ? 'km/h' : 'kt')
+        : (isMetric ? 'm' : 'ft');
+
+    final series = [
+      for (final kind in kinds)
+        if (_values(kind, isMetric) case final spots when spots.length >= 2)
+          (
+            kind: kind,
+            spots: spots,
+            axis: _ProfileAxis.fit(
+              spots.map((s) => s.y).reduce(math.min),
+              spots.map((s) => s.y).reduce(math.max),
+            ),
+          ),
+    ];
+    // The scales share the grid: as many divisions as the one needing most.
+    final divisions = series.fold(1, (n, s) => math.max(n, s.axis.divisions));
+
+    SideTitles scaleOf(int index) => SideTitles(
+      showTitles: true,
+      reservedSize: 42,
+      interval: 1,
+      getTitlesWidget: (value, meta) {
+        if (value != value.roundToDouble()) return const SizedBox.shrink();
+        final s = series[index];
+        return Text(
+          '${s.axis.fromChart(value).round()}',
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: both ? colorOf(s.kind) : null,
+          ),
+        );
+      },
+    );
 
     return Card(
       child: Padding(
@@ -620,45 +726,84 @@ class _AltitudeChartCard extends ConsumerWidget {
           children: [
             _CardTitle(
               icon: Icons.show_chart,
-              title: 'ALTITUDE PROFILE',
-              trailing: Text(
-                altUnit,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: cs.onSurfaceVariant,
+              title: both
+                  ? 'FLIGHT PROFILE'
+                  : kinds.single == _ProfileKind.speed
+                  ? 'SPEED PROFILE'
+                  : 'ALTITUDE PROFILE',
+              trailing: InkWell(
+                onTap: () => setState(() => _metric = !isMetric),
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  // Each unit in its line's color, in the order of the
+                  // scales: left, then right.
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        for (final (i, kind) in kinds.indexed) ...[
+                          if (i > 0)
+                            TextSpan(
+                              text: ' · ',
+                              style: TextStyle(color: cs.onSurfaceVariant),
+                            ),
+                          TextSpan(
+                            text: unitOf(kind),
+                            style: TextStyle(color: colorOf(kind)),
+                          ),
+                        ],
+                      ],
+                    ),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ),
             ),
             const SizedBox(height: 16),
             SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<_ProfileKind>(
+                multiSelectionEnabled: true,
+                segments: [
+                  const ButtonSegment(
+                    value: _ProfileKind.altitude,
+                    label: Text('Altitude'),
+                  ),
+                  ButtonSegment(
+                    value: _ProfileKind.speed,
+                    label: const Text('Speed'),
+                    enabled: hasSpeed,
+                  ),
+                ],
+                selected: kinds.toSet(),
+                onSelectionChanged: (s) => setState(() => _shown = s),
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
               height: 200,
-              child: spots.length >= 2
+              child: series.isNotEmpty
                   ? LineChart(
                       LineChartData(
+                        minY: 0,
+                        maxY: divisions.toDouble(),
                         gridData: FlGridData(
                           drawVerticalLine: false,
+                          horizontalInterval: 1,
                           getDrawingHorizontalLine: (value) => FlLine(
                             color: cs.outlineVariant.withValues(alpha: 0.5),
                           ),
                         ),
                         titlesData: FlTitlesData(
-                          leftTitles: AxisTitles(
-                            sideTitles: SideTitles(
-                              showTitles: true,
-                              reservedSize: 42,
-                              getTitlesWidget: (value, meta) {
-                                // The lowest and highest values get a label
-                                // of their own, which lands on top of the
-                                // nearest round one.
-                                if (value == meta.min || value == meta.max) {
-                                  return const SizedBox.shrink();
-                                }
-                                return Text(
-                                  '${value.toInt()}',
-                                  style: theme.textTheme.labelSmall,
-                                );
-                              },
-                            ),
-                          ),
+                          leftTitles: AxisTitles(sideTitles: scaleOf(0)),
+                          rightTitles: series.length > 1
+                              ? AxisTitles(sideTitles: scaleOf(1))
+                              : const AxisTitles(),
                           bottomTitles: AxisTitles(
                             sideTitles: SideTitles(
                               showTitles: true,
@@ -674,22 +819,42 @@ class _AltitudeChartCard extends ConsumerWidget {
                             ),
                           ),
                           topTitles: const AxisTitles(),
-                          rightTitles: const AxisTitles(),
                         ),
                         borderData: FlBorderData(show: false),
-                        lineBarsData: [
-                          LineChartBarData(
-                            spots: spots,
-                            isCurved: true,
-                            preventCurveOverShooting: true,
-                            color: cs.primary,
-                            barWidth: 3,
-                            dotData: const FlDotData(show: false),
-                            belowBarData: BarAreaData(
-                              show: true,
-                              color: cs.primary.withValues(alpha: 0.15),
-                            ),
+                        lineTouchData: LineTouchData(
+                          touchTooltipData: LineTouchTooltipData(
+                            getTooltipItems: (touched) => [
+                              for (final t in touched)
+                                LineTooltipItem(
+                                  '${series[t.barIndex].axis.fromChart(t.y).round()} '
+                                  '${unitOf(series[t.barIndex].kind)}',
+                                  TextStyle(
+                                    color: colorOf(series[t.barIndex].kind),
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                            ],
                           ),
+                        ),
+                        lineBarsData: [
+                          for (final s in series)
+                            LineChartBarData(
+                              spots: [
+                                for (final spot in s.spots)
+                                  FlSpot(spot.x, s.axis.toChart(spot.y)),
+                              ],
+                              isCurved: true,
+                              preventCurveOverShooting: true,
+                              color: colorOf(s.kind),
+                              barWidth: 3,
+                              dotData: const FlDotData(show: false),
+                              // Only one filled area: two would muddy each
+                              // other.
+                              belowBarData: BarAreaData(
+                                show: s.kind == series.first.kind,
+                                color: colorOf(s.kind).withValues(alpha: 0.15),
+                              ),
+                            ),
                         ],
                       ),
                     )
