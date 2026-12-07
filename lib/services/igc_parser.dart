@@ -168,6 +168,57 @@ class IgcFile {
     );
   }
 
+  /// [points] (at least one) as an IGC file, the way a non-approved recorder
+  /// writes it: GNSS altitude only, metres.
+  // shortcut: no G (security) record, so the file isn't valid for badges or
+  // records; adding one needs an IGC-approved recorder and its signing key.
+  static String write(
+    List<TrackPoint> points, {
+    required String recorder,
+    String? pilot,
+    String? gliderType,
+    String? registration,
+  }) {
+    String pad(num n, int width) => n.toString().padLeft(width, '0');
+    // Degrees, then thousandths of a minute: "4441045N".
+    String coord(double value, int width, String positive, String negative) {
+      final thousandths = (value.abs() * 60000).round();
+      return '${pad(thousandths ~/ 60000, width)}'
+          '${pad(thousandths % 60000, 5)}${value < 0 ? negative : positive}';
+    }
+
+    String altitude(double metres) {
+      final m = metres.round().clamp(-9999, 99999);
+      return m < 0 ? '-${pad(-m, 4)}' : pad(m, 5);
+    }
+
+    // Header values sit on one line each.
+    String header(String? value) =>
+        (value ?? '').replaceAll(RegExp(r'\s'), ' ');
+
+    final day = points.first.time.toUtc();
+    return [
+      'AXZN001',
+      'HFDTEDATE:${pad(day.day, 2)}${pad(day.month, 2)}'
+          '${pad(day.year % 100, 2)},01',
+      'HFPLTPILOTINCHARGE:${header(pilot)}',
+      'HFGTYGLIDERTYPE:${header(gliderType)}',
+      'HFGIDGLIDERID:${header(registration)}',
+      'HFDTMGPSDATUM:WGS84',
+      'HFFTYFRTYPE:${header(recorder)}',
+      for (final p in points)
+        () {
+          final t = p.time.toUtc();
+          final alt = p.altitude;
+          return 'B${pad(t.hour, 2)}${pad(t.minute, 2)}${pad(t.second, 2)}'
+              '${coord(p.latitude, 2, 'N', 'S')}'
+              '${coord(p.longitude, 3, 'E', 'W')}'
+              '${alt == null ? 'V' : 'A'}00000${altitude(alt ?? 0)}';
+        }(),
+      '',
+    ].join('\r\n');
+  }
+
   /// "HFGTYGLIDERTYPE:Duo Discus" → "Duo Discus". Null when empty or a
   /// placeholder.
   static String? _headerValue(String line) {

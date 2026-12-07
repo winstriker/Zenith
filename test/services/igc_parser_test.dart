@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zenith/models/flight_track.dart';
 import 'package:zenith/services/igc_parser.dart';
 
 /// "B" + hhmmss + position + validity + pressure and GNSS altitudes.
@@ -147,5 +148,34 @@ void main() {
       );
       expect(igc.end, DateTime.utc(2026, 9, 23, 10, 11, 57));
     });
+  });
+
+  test('IgcFile.write reads back as it was written, past midnight', () {
+    final points = [
+      for (var i = 0; i < 4; i++)
+        TrackPoint(
+          time: DateTime.utc(2026, 9, 23, 23, 59, 58).add(Duration(seconds: i)),
+          latitude: -44.69 + i / 1000,
+          longitude: -10.74,
+          altitude: i == 3 ? -12 : 470.0 + i,
+        ),
+    ];
+    final text = IgcFile.write(
+      points,
+      recorder: 'Zenith Soar',
+      pilot: 'Nico\nC.',
+      gliderType: 'Duo Discus',
+      registration: 'D-1557',
+    );
+    expect(text, contains('B2359584441400S01044400WA0000000470\r\n'));
+    final igc = IgcFile.parse(text);
+    expect(igc.pilot, 'Nico C.');
+    expect(igc.registration, 'D-1557');
+    expect(igc.points.map((p) => p.time), points.map((p) => p.time));
+    expect(igc.points.last.altitude, -12);
+    for (var i = 0; i < 4; i++) {
+      expect(igc.points[i].latitude, closeTo(points[i].latitude, 1e-5));
+      expect(igc.points[i].longitude, closeTo(-10.74, 1e-5));
+    }
   });
 }

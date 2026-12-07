@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -7,6 +8,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../core/app_info.dart';
 import '../core/app_page_route.dart';
@@ -18,9 +20,11 @@ import '../providers/adsb_providers.dart';
 import '../providers/flight_providers.dart';
 import '../providers/person_providers.dart';
 import '../providers/unit_provider.dart';
+import '../providers/user_provider.dart';
 import '../repositories/flight_repository.dart';
 import '../services/adsb_track_source.dart';
 import '../services/database.dart';
+import '../services/igc_parser.dart';
 import '../services/person_photo_store.dart';
 import '../widgets/aircraft_card.dart';
 import '../widgets/base_map_layer.dart';
@@ -961,6 +965,12 @@ class _FlightDetailsCard extends ConsumerWidget {
                   'Edit track',
                   () => _cutTrack(context, ref),
                 ),
+              if (isSoarFlavor && flight.dataPoints.length >= 2)
+                tile(
+                  Icons.ios_share,
+                  'Export .igc',
+                  () => _exportIgc(context, ref),
+                ),
               ListTile(
                 leading: Icon(Icons.delete_outline, color: error),
                 title: Text('Remove track', style: TextStyle(color: error)),
@@ -976,21 +986,54 @@ class _FlightDetailsCard extends ConsumerWidget {
     );
   }
 
+  List<TrackPoint> get _points => [
+    for (final p in flight.dataPoints)
+      TrackPoint(
+        time: p.timestamp.toUtc(),
+        latitude: p.latitude,
+        longitude: p.longitude,
+        altitude: p.altitude.toDouble(),
+        speed: p.speed,
+        heading: p.heading,
+      ),
+  ];
+
+  /// Shares the track as an IGC file.
+  Future<void> _exportIgc(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final aircraft = flight.aircraftWithStats;
+    final igc = IgcFile.write(
+      _points,
+      recorder: appName,
+      pilot: ref.read(userSignatureNameProvider),
+      gliderType: aircraft?.modelFullName,
+      registration: aircraft?.tailNumber,
+    );
+    final date = DateFormat('yyyy-MM-dd').format(flight.flight.departureTime);
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              utf8.encode(igc),
+              mimeType: 'application/octet-stream',
+            ),
+          ],
+          fileNameOverrides: ['$date-zenith.igc'],
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not export the track ($e).')),
+      );
+    }
+  }
+
   /// Opens the track in the editor, and saves the part the user keeps.
   Future<void> _cutTrack(BuildContext context, WidgetRef ref) async {
     final messenger = ScaffoldMessenger.of(context);
     final repository = ref.read(flightRepositoryProvider);
-    final points = [
-      for (final p in flight.dataPoints)
-        TrackPoint(
-          time: p.timestamp.toUtc(),
-          latitude: p.latitude,
-          longitude: p.longitude,
-          altitude: p.altitude.toDouble(),
-          speed: p.speed,
-          heading: p.heading,
-        ),
-    ];
+    final points = _points;
     final kept = await Navigator.of(context).push<({int first, int last})>(
       AppPageRoute(builder: (_) => AdsbTrackEditorPage(points: points)),
     );
