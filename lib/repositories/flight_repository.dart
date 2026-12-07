@@ -199,12 +199,12 @@ class FlightRepository {
       _trackQuery(flightId).get();
 
   /// Replaces the track of [flightId] with [points], which were fetched
-  /// from the ADS-B provider [source] (`AdsbProvider.id`). All or nothing.
-  /// Returns how many points were stored.
+  /// from the ADS-B provider [source] (`AdsbProvider.id`), or recorded by
+  /// the app when null. All or nothing. Returns how many points were stored.
   Future<int> replaceTrack(
     int flightId,
     List<TrackPoint> points, {
-    required String source,
+    required String? source,
   }) {
     return _database.transaction(() async {
       await (_database.delete(

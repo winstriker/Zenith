@@ -318,12 +318,11 @@ class _AdsbTrackPageState extends ConsumerState<AdsbTrackPage> {
     if (points == null || !mounted) return;
 
     final track = points;
-    final part = await navigator.push<AdsbFlight>(
-      AppPageRoute(
-        builder: (_) => AdsbTrackEditorPage(flight: candidate, points: track),
-      ),
+    final kept = await navigator.push<({int first, int last})>(
+      AppPageRoute(builder: (_) => AdsbTrackEditorPage(points: track)),
     );
-    if (part == null || !mounted) return;
+    if (kept == null || !mounted) return;
+    final part = candidate.trimmed(track, kept.first, kept.last);
     await (widget.isImport
         ? _import(part, tile: candidate)
         : _save(part, tile: candidate));

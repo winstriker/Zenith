@@ -27,7 +27,7 @@ void main() {
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    AdsbFlight? part;
+    ({int first, int last})? kept;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -38,20 +38,13 @@ void main() {
         child: MaterialApp(
           home: Builder(
             builder: (context) => TextButton(
-              onPressed: () async => part = await Navigator.push<AdsbFlight>(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => AdsbTrackEditorPage(
-                    flight: AdsbFlight(
-                      provider: AdsbProvider.openSky,
-                      icao24: '4ca242',
-                      start: _points.first.time,
-                      end: _points.last.time,
+              onPressed: () async =>
+                  kept = await Navigator.push<({int first, int last})>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => AdsbTrackEditorPage(points: _points),
                     ),
-                    points: _points,
                   ),
-                ),
-              ),
               child: const Text('open'),
             ),
           ),
@@ -75,8 +68,15 @@ void main() {
     await tester.tap(find.textContaining('Use this part'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(part?.points, _points.sublist(0, 2));
-    expect(part?.end, _points[1].time);
+    expect(kept, (first: 0, last: 1));
+    final part = AdsbFlight(
+      provider: AdsbProvider.openSky,
+      icao24: '4ca242',
+      start: _points.first.time,
+      end: _points.last.time,
+    ).trimmed(_points, kept!.first, kept!.last);
+    expect(part.points, _points.sublist(0, 2));
+    expect(part.end, _points[1].time);
     expect(tester.takeException(), isNull);
   });
 }

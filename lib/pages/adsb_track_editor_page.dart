@@ -9,7 +9,6 @@ import '../core/close_fab_location.dart';
 import '../core/fab_hero_tags.dart';
 import '../models/flight_track.dart';
 import '../providers/unit_provider.dart';
-import '../services/adsb_track_source.dart';
 import '../utils/duration_formatter.dart';
 import '../widgets/base_map_layer.dart';
 import '../widgets/flight_route_layer.dart';
@@ -17,18 +16,12 @@ import '../widgets/map_attribution.dart';
 import '../widgets/page_title.dart';
 
 /// Cuts a flight out of a track that holds more than one, as when the
-/// provider merged the way there and the way back. Pops the [AdsbFlight]
-/// that is left.
+/// provider merged the way there and the way back, or trims the ends of a
+/// saved one. Pops the indices of the first and last of [points] kept.
 class AdsbTrackEditorPage extends ConsumerStatefulWidget {
-  const AdsbTrackEditorPage({
-    super.key,
-    required this.flight,
-    required this.points,
-  });
+  const AdsbTrackEditorPage({super.key, required this.points});
 
-  final AdsbFlight flight;
-
-  /// The whole track of [flight], in order. At least two points.
+  /// The whole track, in order. At least two points.
   final List<TrackPoint> points;
 
   @override
@@ -268,10 +261,8 @@ class _AdsbTrackEditorPageState extends ConsumerState<AdsbTrackEditorPage> {
           ),
           const SizedBox(height: 8),
           FilledButton.icon(
-            onPressed: () => Navigator.pop(
-              context,
-              widget.flight.trimmed(points, _first, _last),
-            ),
+            onPressed: () =>
+                Navigator.pop(context, (first: _first, last: _last)),
             icon: const Icon(Icons.content_cut),
             label: Text(
               'Use this part · ${DurationFormatter.descriptive(points[_last].time.difference(points[_first].time))}',

@@ -35,6 +35,7 @@ import '../widgets/remarks_card.dart';
 import '../widgets/section_header.dart';
 import '../widgets/simulator_card.dart';
 import '../widgets/speed_dial_fab.dart';
+import 'adsb_track_editor_page.dart';
 import 'adsb_track_page.dart';
 import 'aircraft_detail_page.dart';
 import 'airport_detail_page.dart';
@@ -178,8 +179,6 @@ class _FlightDetailView extends ConsumerWidget {
         _AltitudeChartCard(points: flight.dataPoints),
         const SizedBox(height: 12),
         _FlightDetailsCard(flight: flight),
-        const SizedBox(height: 12),
-        _ReplayButtonCard(flight: flight),
       ] else if (track.hasValue &&
           !flight.flight.isRecording &&
           !isSession) ...[
@@ -752,6 +751,128 @@ class _FlightDetailsCard extends ConsumerWidget {
     await ref.read(flightRepositoryProvider).deleteTrack(flight.flight.id);
   }
 
+  /// What can be done to the track: each tile closes the sheet and runs its
+  /// action against the card's [context], which outlives the sheet.
+  void _trackOptions(
+    BuildContext context,
+    WidgetRef ref,
+    AdsbProvider? provider,
+  ) {
+    final error = Theme.of(context).colorScheme.error;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) {
+        ListTile tile(IconData icon, String title, VoidCallback action) =>
+            ListTile(
+              leading: Icon(icon),
+              title: Text(title),
+              onTap: () {
+                Navigator.pop(ctx);
+                action();
+              },
+            );
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              tile(
+                Icons.radar,
+                isSoarFlavor
+                    ? 'Fetch online track'
+                    : provider == null
+                    ? 'Use ADS-B track'
+                    : 'Fetch ADS-B track again',
+                () => _findAdsbTrack(context, flight),
+              ),
+              if (isSoarFlavor)
+                tile(
+                  Icons.upload_file,
+                  'Use IGC file',
+                  () => importIgcTrack(context, ref, flight),
+                ),
+              if (flight.dataPoints.length >= 2)
+                tile(
+                  Icons.content_cut,
+                  'Edit track',
+                  () => _cutTrack(context, ref),
+                ),
+              ListTile(
+                leading: Icon(Icons.delete_outline, color: error),
+                title: Text('Remove track', style: TextStyle(color: error)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _removeTrack(context, ref);
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// Opens the track in the editor, and saves the part the user keeps.
+  Future<void> _cutTrack(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final repository = ref.read(flightRepositoryProvider);
+    final points = [
+      for (final p in flight.dataPoints)
+        TrackPoint(
+          time: p.timestamp.toUtc(),
+          latitude: p.latitude,
+          longitude: p.longitude,
+          altitude: p.altitude.toDouble(),
+          speed: p.speed,
+          heading: p.heading,
+        ),
+    ];
+    final kept = await Navigator.of(context).push<({int first, int last})>(
+      AppPageRoute(builder: (_) => AdsbTrackEditorPage(points: points)),
+    );
+    if (kept == null || !context.mounted) return;
+    if (kept.first == 0 && kept.last == points.length - 1) return;
+
+    if (flight.flight.trackSource == null) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Cut Track'),
+          content: const Text(
+            'The cut positions will be deleted from the device',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Cut'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+
+    try {
+      final saved = await repository.replaceTrack(
+        flight.flight.id,
+        points.sublist(kept.first, kept.last + 1),
+        source: flight.flight.trackSource,
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Track cut · ${_number.format(saved)} positions kept'),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not save the track ($e).')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -766,7 +887,25 @@ class _FlightDetailsCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _CardTitle(icon: Icons.info_outline, title: 'FLIGHT DETAILS'),
+            _CardTitle(
+              icon: Icons.info_outline,
+              title: 'TRACK DETAILS',
+              trailing: !flight.flight.isRecording
+                  ? IconButton(
+                      onPressed: () => _trackOptions(context, ref, provider),
+                      tooltip: 'Track options',
+                      icon: const Icon(Icons.more_horiz, size: 18),
+                      color: theme.colorScheme.primary,
+                      // As tall as the title's icon, so the row keeps its
+                      // height.
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 34,
+                        height: 34,
+                      ),
+                    )
+                  : null,
+            ),
             const SizedBox(height: 16),
             InfoRow(
               label: 'Start',
@@ -777,17 +916,6 @@ class _FlightDetailsCard extends ConsumerWidget {
                 label: 'End',
                 value: _dateFormat.format(flight.flight.arrivalTime!),
               ),
-            InfoRow(
-              label: 'Status',
-              value: flight.flight.isRecording
-                  ? 'In Progress'
-                  : switch (provider) {
-                      null => 'Recorded',
-                      AdsbProvider.igcFile => 'Imported track',
-                      AdsbProvider.weglide => 'WeGlide track',
-                      _ => 'ADS-B track',
-                    },
-            ),
             InfoRow(
               label: 'Track',
               value: provider?.label ?? 'Recorded by this device',
@@ -820,39 +948,8 @@ class _FlightDetailsCard extends ConsumerWidget {
                   ),
                 ),
               ),
-            if (!flight.flight.isRecording) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: [
-                  TextButton.icon(
-                    onPressed: () => _findAdsbTrack(context, flight),
-                    icon: const Icon(Icons.radar, size: 18),
-                    label: Text(
-                      isSoarFlavor
-                          ? 'Fetch online track'
-                          : provider == null
-                          ? 'Use ADS-B track'
-                          : 'Fetch ADS-B track again',
-                    ),
-                  ),
-                  if (isSoarFlavor)
-                    TextButton.icon(
-                      onPressed: () => importIgcTrack(context, ref, flight),
-                      icon: const Icon(Icons.upload_file, size: 18),
-                      label: const Text('Use IGC file'),
-                    ),
-                  TextButton.icon(
-                    onPressed: () => _removeTrack(context, ref),
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                    label: const Text('Remove track'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: theme.colorScheme.error,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            const SizedBox(height: 16),
+            _ReplayButtonCard(flight: flight),
           ],
         ),
       ),
@@ -935,7 +1032,7 @@ class _ReplayButtonCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(0),
         child: SizedBox(
           width: double.infinity,
           height: 52,
