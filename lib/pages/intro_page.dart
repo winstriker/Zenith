@@ -4,7 +4,6 @@ import 'package:geolocator/geolocator.dart';
 
 import '../core/app_page_route.dart';
 import '../providers/airport_providers.dart';
-import '../providers/carto_provider.dart';
 import '../providers/user_provider.dart';
 import '../services/airport_service.dart';
 import '../widgets/sync_progress_indicator.dart';
@@ -36,18 +35,14 @@ class _IntroPageState extends ConsumerState<IntroPage>
   bool _entranceScheduled = false;
 
   bool _requesting = false;
-  bool _savingKey = false;
   bool _finishing = false;
-  String? _keyError;
 
   /// -1 is the pre-step asking whether to start fresh or import a backup.
   int _step = -1;
   final _nicknameController = TextEditingController();
   final _signatureController = TextEditingController();
-  final _apiKeyController = TextEditingController();
   final _nicknameFocus = FocusNode();
   final _signatureFocus = FocusNode();
-  final _apiKeyFocus = FocusNode();
 
   @override
   void initState() {
@@ -87,10 +82,8 @@ class _IntroPageState extends ConsumerState<IntroPage>
     _entrance.dispose();
     _nicknameController.dispose();
     _signatureController.dispose();
-    _apiKeyController.dispose();
     _nicknameFocus.dispose();
     _signatureFocus.dispose();
-    _apiKeyFocus.dispose();
     super.dispose();
   }
 
@@ -159,36 +152,10 @@ class _IntroPageState extends ConsumerState<IntroPage>
       AppPageRoute(builder: (_) => const PreviousTotalsPage()),
     );
     // Closed without saving: the choice is still open.
-    if (saved == true && mounted) _goToApiKeyStep();
+    if (saved == true && mounted) _goToLocationStep();
   }
 
-  void _goToApiKeyStep() {
-    setState(() => _step = 3);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _apiKeyFocus.requestFocus();
-    });
-  }
-
-  Future<void> _onApiKeyContinue({bool skip = false}) async {
-    final key = _apiKeyController.text.trim();
-    if (key.isEmpty && !skip) {
-      setState(() => _keyError = 'Please enter an API key');
-      _apiKeyFocus.requestFocus();
-      return;
-    }
-
-    setState(() {
-      _savingKey = true;
-      _keyError = null;
-    });
-
-    await ref.read(cartoApiKeyProvider.notifier).setKey(key);
-
-    if (!mounted) return;
-    setState(() => _savingKey = false);
-
-    setState(() => _step = 4);
-  }
+  void _goToLocationStep() => setState(() => _step = 3);
 
   Future<void> _onLocationContinue() => _requestPermission();
 
@@ -219,7 +186,7 @@ class _IntroPageState extends ConsumerState<IntroPage>
     widget.onPermissionGranted();
   }
 
-  static const _stepCount = 6;
+  static const _stepCount = 5;
 
   Widget _currentStep() {
     switch (_step) {
@@ -266,29 +233,9 @@ class _IntroPageState extends ConsumerState<IntroPage>
         return _PreviousTotalsStep(
           key: const ValueKey('previousTotals'),
           onEnter: _enterPreviousTotals,
-          onSkip: _goToApiKeyStep,
+          onSkip: _goToLocationStep,
         );
       case 3:
-        return _TextInputStep(
-          key: const ValueKey('apiKey'),
-          title: 'Map API Key (Optional)',
-          subtitle:
-              'Enter a CARTO API key for vector maps, or skip to use '
-              'OpenStreetMap.',
-          controller: _apiKeyController,
-          focusNode: _apiKeyFocus,
-          label: 'CARTO API Key',
-          hint: 'Paste your API key or skip',
-          icon: Icons.vpn_key_outlined,
-          errorText: _keyError,
-          busy: _savingKey,
-          onContinue: _onApiKeyContinue,
-          onSkip: () {
-            _apiKeyController.clear();
-            _onApiKeyContinue(skip: true);
-          },
-        );
-      case 4:
         return _LocationStep(
           key: const ValueKey('location'),
           requesting: _requesting,
@@ -646,10 +593,8 @@ class _TextInputStep extends StatelessWidget {
     required this.icon,
     required this.busy,
     required this.onContinue,
-    this.errorText,
     this.textInputAction = TextInputAction.done,
     this.textCapitalization = TextCapitalization.none,
-    this.onSkip,
   });
 
   final String title;
@@ -661,10 +606,8 @@ class _TextInputStep extends StatelessWidget {
   final IconData icon;
   final bool busy;
   final VoidCallback onContinue;
-  final String? errorText;
   final TextInputAction textInputAction;
   final TextCapitalization textCapitalization;
-  final VoidCallback? onSkip;
 
   @override
   Widget build(BuildContext context) {
@@ -683,7 +626,6 @@ class _TextInputStep extends StatelessWidget {
             labelText: label,
             hintText: hint,
             prefixIcon: Icon(icon),
-            errorText: errorText,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
             fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.3),
           ),
@@ -695,10 +637,6 @@ class _TextInputStep extends StatelessWidget {
           icon: const Icon(Icons.arrow_forward, size: 24),
           onPressed: busy ? null : onContinue,
         ),
-        if (onSkip != null) ...[
-          const SizedBox(height: 12),
-          _StepSkipButton(label: 'Skip', onPressed: busy ? null : onSkip),
-        ],
       ],
     );
   }

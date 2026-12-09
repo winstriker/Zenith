@@ -47,7 +47,7 @@ void main() {
     await AppSettingsBackup.write(prefs, {
       'theme_mode': 2,
       'currency_reminder_leads': ['days7', 'days30'],
-      'map_source': 'osm',
+      'map_style': 'osm',
       // Ignored: not listed, or of the wrong type.
       'carto_api_key': 'from backup',
       'evil': 'x',
@@ -55,7 +55,7 @@ void main() {
     });
     expect(prefs.getInt('theme_mode'), 2);
     expect(prefs.getStringList('currency_reminder_leads'), ['days7', 'days30']);
-    expect(prefs.getString('map_source'), 'osm');
+    expect(prefs.getString('map_style'), 'osm');
     // Missing from the backup: back to the default.
     expect(prefs.containsKey('measurement_unit'), isFalse);
     expect(prefs.containsKey('currency_notifications_enabled'), isFalse);

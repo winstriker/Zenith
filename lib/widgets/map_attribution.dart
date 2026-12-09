@@ -8,7 +8,7 @@ import '../providers/map_provider.dart';
 
 final _osmCopyright = Uri.parse('https://www.openstreetmap.org/copyright');
 
-/// OpenStreetMap / CARTO attribution, required by the tile licences.
+/// The base map's attribution, required by the tile licences.
 /// Shown only in release builds; place it as a child of a `FlutterMap`.
 class MapAttribution extends StatelessWidget {
   const MapAttribution({super.key});
@@ -30,11 +30,7 @@ class MapAttributionLabel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!kReleaseMode) return const SizedBox.shrink();
-    final text = switch (ref.watch(mapTilesProvider).value) {
-      CartoMapTiles() => '© OpenStreetMap contributors, © CARTO',
-      OsmMapTiles() => '© OpenStreetMap contributors',
-      null => null,
-    };
+    final text = ref.watch(mapTilesProvider).value?.style.provider.attribution;
     if (text == null) return const SizedBox.shrink();
     return GestureDetector(
       behavior: HitTestBehavior.opaque,

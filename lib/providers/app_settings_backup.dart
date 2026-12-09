@@ -44,7 +44,8 @@ class AppSettingsBackup {
     SystemColorsNotifier.prefsKey: _Kind.bool,
     FullScreenNotifier.prefsKey: _Kind.bool,
     UnitNotifier.prefsKey: _Kind.int,
-    MapSourceNotifier.prefsKey: _Kind.string,
+    MapStyleNotifier.prefsKey: _Kind.string,
+    disabledMapProvidersKey: _Kind.stringList,
     CustomReplaySpeedNotifier.prefsKey: _Kind.int,
     LastReplaySpeed.prefsKey: _Kind.int,
     IcaoOnlyNotifier.prefsKey: _Kind.bool,
@@ -135,7 +136,8 @@ class AppSettingsBackup {
       ..invalidate(systemColorsProvider)
       ..invalidate(fullScreenProvider)
       ..invalidate(unitProvider)
-      ..invalidate(mapSourceProvider)
+      ..invalidate(mapStyleProvider)
+      ..invalidate(disabledMapProvidersProvider)
       ..invalidate(customReplaySpeedProvider)
       ..invalidate(icaoOnlyProvider)
       ..invalidate(excludedAirportTypeNamesProvider)

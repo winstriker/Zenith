@@ -1,4 +1,3 @@
-import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/secret_store.dart';
@@ -52,25 +51,4 @@ class CartoApiKeyNotifier extends Notifier<String?> {
 
 final cartoApiKeyProvider = NotifierProvider<CartoApiKeyNotifier, String?>(
   CartoApiKeyNotifier.new,
-);
-
-/// CARTO Voyager style; StyleReader keeps it in a disk cache.
-const _styleUrl =
-    'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json';
-
-class CartoStyleNotifier extends AsyncNotifier<Style?> {
-  @override
-  Future<Style?> build() async {
-    final key = ref.watch(cartoApiKeyProvider);
-    if (key == null || key.isEmpty) return null;
-    return StyleReader(
-      uri: '$_styleUrl?key={key}',
-      apiKey: key,
-      logger: const Logger.console(),
-    ).read();
-  }
-}
-
-final cartoStyleProvider = AsyncNotifierProvider<CartoStyleNotifier, Style?>(
-  CartoStyleNotifier.new,
 );

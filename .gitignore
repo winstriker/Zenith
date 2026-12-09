@@ -12,6 +12,8 @@
 .swiftpm/
 .opencode/
 .config/
+# Local-only AI reference, kept on this PC
+/AGENTS.md
 .slim/
 .vscode/
 linux/

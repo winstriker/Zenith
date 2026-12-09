@@ -35,6 +35,7 @@ class DisabledIdsNotifier extends Notifier<Set<String>> {
 const disabledTrackProvidersKey = 'adsb_disabled_track_providers';
 const disabledHexSourcesKey = 'adsb_disabled_hex_sources';
 const disabledPhotoSourcesKey = 'photo_disabled_sources';
+const disabledMapProvidersKey = 'map_disabled_providers';
 
 /// ADS-B track providers (`AdsbProvider.id`) not to fetch tracks from.
 /// All off by default: each needs an API key.

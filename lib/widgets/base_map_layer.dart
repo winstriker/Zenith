@@ -6,30 +6,42 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/map_provider.dart';
 
-/// OpenStreetMap public tile server. Per the tile usage policy: HTTPS only,
-/// a distinct User-Agent, and no prefetching or offline downloads.
-/// flutter_map's built-in cache honours the server's caching headers.
-const _osmUrlTemplate = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-
 /// Identifies the app to tile servers: sent as `flutter_map (<this>)`.
 const _userAgentPackageName = 'it.winstriker.zenith';
 
-/// The base map tiles: CARTO vector tiles, or OpenStreetMap raster tiles
-/// when CARTO isn't available. Place it as the first child of a `FlutterMap`.
+/// The base map tiles of the style picked in settings (or OpenStreetMap
+/// when it isn't available). Place it as the first child of a `FlutterMap`.
 class BaseMapLayer extends ConsumerWidget {
-  const BaseMapLayer({super.key});
+  const BaseMapLayer({super.key, this.style});
+
+  /// Draws this style instead of the picked one, with no fallback.
+  final MapStyle? style;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return switch (ref.watch(mapTilesProvider).value) {
-      CartoMapTiles(:final style) => VectorTileLayer(
-        tileProviders: style.providers,
-        theme: style.theme,
+    final style = this.style;
+    final tiles = style == null
+        ? ref.watch(mapTilesProvider).value
+        : ref.watch(styleTilesProvider(style)).value;
+    return switch (tiles) {
+      VectorMapTiles(:final vector) => VectorTileLayer(
+        tileProviders: vector.providers,
+        theme: vector.theme,
+        rasterSources: vector.rasterSources,
+        sprites: vector.sprites,
+        glyphs: vector.glyphs,
         concurrency: 4,
         diskCacheTtl: const Duration(days: 30),
       ),
-      OsmMapTiles() => TileLayer(
-        urlTemplate: _osmUrlTemplate,
+      // flutter_map's built-in cache honours the servers' caching headers.
+      RasterMapTiles(:final style, :final apiKey) => TileLayer(
+        urlTemplate: style.url,
+        additionalOptions: {'key': ?apiKey},
+        // Only servers with @2x tiles: the others would be asked for 4x
+        // the tiles, against their usage policies.
+        retinaMode:
+            style.url.contains('{r}') && RetinaMode.isHighDensity(context),
+        maxNativeZoom: style.rasterMaxZoom!,
         userAgentPackageName: _userAgentPackageName,
         tileUpdateTransformer: _currentCameraOnResize(
           MapController.of(context),

@@ -159,7 +159,7 @@ class _LogbookAppState extends ConsumerState<LogbookApp> {
     final onboardingComplete = ref.watch(onboardingCompleteProvider);
     final needsIntro =
         nickname == null || signatureName == null || !onboardingComplete;
-    // Pre-load the map tiles (the CARTO style, when used) so maps open
+    // Pre-load the map tiles (the vector style, when used) so maps open
     // ready. Listened, not watched, for the same reason as below.
     ref.listen(mapTilesProvider, (_, _) {});
     // Trigger aircraft types load on app startup. Listened, not watched:
