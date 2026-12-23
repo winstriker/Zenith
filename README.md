@@ -14,7 +14,7 @@ Log flights, track currency, manage licences and aircraft, and export an EASA Pa
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE.md)
 
 **🚧 Zenith is still in beta and may have some bugs.** If you find one, please [report it](https://github.com/winstriker/Zenith/issues).
-Dropbox and Google are still verifying Zenith's OAuth clients. Until verification is complete, Dropbox will show an alert when you log in and Google will not authorize logins.
+Dropbox is still verifying Zenith's OAuth client. Until verification is complete, Dropbox will show an alert when you log in.
 
 [![The iOS issue](https://img.shields.io/badge/The_iOS_issue-000000?style=for-the-badge&logo=apple&logoColor=white)](iOS.md)
 [![Support me on Ko-fi](https://img.shields.io/badge/Support_zenith_on_Ko--fi-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/winstriker)
@@ -74,10 +74,10 @@ Dropbox and Google are still verifying Zenith's OAuth clients. Until verificatio
 
 The next features planned for Zenith, in no particular order:
 
-- [ ] **Telegram backups**
-- [ ] **Zenith Soar:** a new flavour of Zenith for glider pilots
+- [x] **Telegram backups**
+- [x] **Zenith Soar:** a new flavour of Zenith for glider pilots
 - [ ] **Custom import** from airline CRMs or other logbooks
-- [ ] **JSON and CSV export**
+- [x] **JSON and CSV export**
 - [ ] **Other regional authorities:** use their regulations, not just EASA's, for export and currency
 - [ ] **More ADS-B providers** and Flightradar24 CSV import
 - [ ] **Stores**: bring Zenith on F-Droid, Play Store and App Store
