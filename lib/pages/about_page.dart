@@ -14,6 +14,7 @@ import '../services/backup_service.dart';
 import '../services/update_service.dart';
 import '../widgets/page_title.dart';
 import '../widgets/sync_progress_indicator.dart';
+import 'legal_page.dart';
 
 class AboutPage extends ConsumerWidget {
   const AboutPage({super.key});
@@ -76,9 +77,9 @@ class AboutPage extends ConsumerWidget {
                                 'Version $appBuildName',
                                 style: Theme.of(context).textTheme.bodyMedium
                                     ?.copyWith(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
                                     ),
                               ),
                             ],
@@ -119,9 +120,9 @@ class AboutPage extends ConsumerWidget {
                             progress.message,
                             style: Theme.of(context).textTheme.bodyMedium
                                 ?.copyWith(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                                 ),
                           )
                         : SyncProgressIndicator(progress: progress),
@@ -172,6 +173,27 @@ class AboutPage extends ConsumerWidget {
                     ),
                   ),
                 ),
+                for (final (icon, title, url) in [
+                  (
+                    Icons.privacy_tip_outlined,
+                    'Privacy Policy',
+                    privacyPolicyUrl,
+                  ),
+                  (Icons.gavel_outlined, 'Terms of Service', termsOfServiceUrl),
+                ]) ...[
+                  const Divider(height: 1, indent: 16),
+                  ListTile(
+                    leading: Icon(icon, color: primary),
+                    title: Text(title),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push(
+                      context,
+                      AppPageRoute<void>(
+                        builder: (_) => LegalPage(title: title, url: url),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
